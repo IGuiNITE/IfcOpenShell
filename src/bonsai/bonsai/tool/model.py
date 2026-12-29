@@ -1046,11 +1046,17 @@ class Model(bonsai.core.tool.Model):
         """Refresh the available segment types, and pick the default of the active system if needed."""
         from bonsai.bim.module.model.data import AuthoringData
 
-        AuthoringData.is_loaded = False
         props = cls.get_model_props()
+        # The enum is stored as an index, which is another type once the available types change.
+        type_id = tool.Blender.get_enum_safe(props, "relating_type_id")
+        # Tools for a single class only list that class, which would be lost if the data is loaded by an enum.
+        AuthoringData.load(AuthoringData.data.get("ifc_element_type"))
+        type_ids = [item[0] for item in AuthoringData.data["relating_type_id"]]
         types = cls.get_routing_types(tool.Blender.get_enum_safe(props, "ifc_class") or "")
-        if types and tool.Blender.get_enum_safe(props, "relating_type_id") not in {str(t.id()) for t in types}:
-            props.relating_type_id = str(types[0].id())
+        if type_id not in type_ids:
+            type_id = str(types[0].id()) if types else None
+        if type_id in type_ids and type_id != tool.Blender.get_enum_safe(props, "relating_type_id"):
+            props.relating_type_id = type_id
 
     @classmethod
     def get_flow_segment_axis(cls, obj: bpy.types.Object) -> tuple[Vector, Vector]:

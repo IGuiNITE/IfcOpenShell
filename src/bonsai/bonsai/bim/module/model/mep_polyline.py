@@ -319,7 +319,7 @@ class MEPPolylineOperator(SlopedPolylineOperator):
             return
         angle = previous.angle(direction)
         if min(abs(angle - turn) for turn in turns) > self.ANGLE_TOLERANCE:
-            self.report({"WARNING"}, f"The routing preferences do not allow a turn of {degrees(angle):.1f} degrees.")
+            self.warn(f"The routing preferences do not allow a turn of {degrees(angle):.1f} degrees.")
 
     @staticmethod
     def get_polyline_points() -> list[Vector]:
