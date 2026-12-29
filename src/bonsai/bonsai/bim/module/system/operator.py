@@ -26,7 +26,7 @@ import ifcopenshell.util.system
 import bonsai.bim.helper
 import bonsai.core.system as core
 import bonsai.tool as tool
-from bonsai.bim.module.system.data import PortData, SystemData
+from bonsai.bim.module.system.data import PortData, RoutingData, SystemData
 
 
 class LoadSystems(bpy.types.Operator):
@@ -181,6 +181,7 @@ class SelectSystemProducts(bpy.types.Operator):
     def execute(self, context):
         core.select_system_products(tool.System, system=tool.Ifc.get().by_id(self.system))
         SystemData.data["active_system"] = SystemData.active_system()
+        RoutingData.is_loaded = False
         return {"FINISHED"}
 
 

@@ -22,7 +22,7 @@ import re
 import weakref
 from copy import copy
 from math import acos, cos, degrees, pi, radians, sin, tan
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import bpy
 import ifcopenshell.api.geometry
@@ -1383,6 +1383,7 @@ class MEPAddBend(bpy.types.Operator, tool.Ifc.Operator):
             self.end_length,
             self.radius + profile_dim[lateral_axis],
             arc_resolution=24,
+            allow_overlap=True,
         )
         if _bend_centerline_world["valid"]:
             # The bend fitting covers the straight start_length leg, the arc,
@@ -1732,9 +1733,13 @@ def compute_bend_preview_polylines(
     end_length: float,
     radius: float,
     arc_resolution: int = 24,
+    allow_overlap: bool = False,
 ):
     """Compute the centerline polylines visualising a bend between two MEP
     segments WITHOUT mutating IFC or Blender state.
+
+    :param allow_overlap: Also accept segments that reach up to or past the intersection,
+        because they are going to be trimmed to fit the bend.
 
     Returns a dict with keys:
 
@@ -1768,7 +1773,7 @@ def compute_bend_preview_polylines(
         (end_far, intersection_point),
     ]
 
-    if not _intersection_past_near(intersection_point, start_near, start_far):
+    if not allow_overlap and not _intersection_past_near(intersection_point, start_near, start_far):
         return {
             "valid": False,
             "reason": "intersection_inside_start",
@@ -1777,7 +1782,7 @@ def compute_bend_preview_polylines(
             "arc": [],
             "invalid_axes": invalid_axes,
         }
-    if not _intersection_past_near(intersection_point, end_near, end_far):
+    if not allow_overlap and not _intersection_past_near(intersection_point, end_near, end_far):
         return {
             "valid": False,
             "reason": "intersection_inside_end",
@@ -1787,8 +1792,9 @@ def compute_bend_preview_polylines(
             "invalid_axes": invalid_axes,
         }
 
-    dir_into_start = start_near - intersection_point
-    dir_into_end = end_near - intersection_point
+    # The near ends may be at the intersection, so use the far ends for the directions.
+    dir_into_start = start_far - intersection_point
+    dir_into_end = end_far - intersection_point
     if dir_into_start.length < 1e-6 or dir_into_end.length < 1e-6:
         return {"valid": False, "leg_a": None, "leg_b": None, "arc": []}
     dir_into_start.normalize()
@@ -2235,6 +2241,27 @@ class ExtendDuctSegmentToCursor(bpy.types.Operator, tool.Ifc.Operator):
         return _extend_segment_to_cursor(context, is_pipe=False)
 
 
+def _get_end_joints(element: ifcopenshell.entity_instance) -> list[dict[str, Any]]:
+    """The path connections at the end of a segment, as arguments to connect them again."""
+    joints = []
+    for rels, is_relating in ((element.ConnectedTo, True), (element.ConnectedFrom, False)):
+        for rel in rels:
+            if not rel.is_a("IfcRelConnectsPathElements"):
+                continue
+            if (rel.RelatingConnectionType if is_relating else rel.RelatedConnectionType) != "ATEND":
+                continue
+            joints.append(
+                {
+                    "other": rel.RelatedElement if is_relating else rel.RelatingElement,
+                    "is_relating": is_relating,
+                    "relating_connection": rel.RelatingConnectionType,
+                    "related_connection": rel.RelatedConnectionType,
+                    "description": rel.Description,
+                }
+            )
+    return joints
+
+
 def split_mep_segment(obj: bpy.types.Object, cut_local_z: float) -> bpy.types.Object | None:
     """Split an MEP segment at ``cut_local_z`` along its local +Z axis,
     producing two connected segments where there was one.
@@ -2244,7 +2271,8 @@ def split_mep_segment(obj: bpy.types.Object, cut_local_z: float) -> bpy.types.Ob
     coincides with the original's new end, calls ``DumbProfileJoiner.set_depth``
     on both halves, then reconnects ports: original-end ↔ new-start, and
     if a downstream connection existed: new-end ↔ snapshotted downstream
-    with the preserved direction. Rejects splits within 0.01m of either
+    with the preserved direction. If the end was mitred or butted against
+    another segment, so is the end of the new segment. Rejects splits within 0.01m of either
     endpoint."""
     from bonsai.tool.system import direction_from_port_pair
 
@@ -2265,6 +2293,7 @@ def split_mep_segment(obj: bpy.types.Object, cut_local_z: float) -> bpy.types.Ob
         downstream_port = tool.System.get_connected_port(end_port)
         if downstream_port is not None:
             downstream_direction = direction_from_port_pair(end_port, downstream_port)
+    end_joints = _get_end_joints(element)
 
     new_obj = obj.copy()
     if obj.data is not None:
@@ -2283,6 +2312,14 @@ def split_mep_segment(obj: bpy.types.Object, cut_local_z: float) -> bpy.types.Ob
     joiner = DumbProfileJoiner()
     joiner.set_depth(obj, cut_local_z)
     joiner.set_depth(new_obj, original_length - cut_local_z)
+    if end_joints:
+        for joint in end_joints:
+            other = joint.pop("other")
+            elements = (new_element, other) if joint.pop("is_relating") else (other, new_element)
+            ifcopenshell.api.geometry.connect_path(
+                tool.Ifc.get(), relating_element=elements[0], related_element=elements[1], **joint
+            )
+        joiner.recreate_profile(new_element, new_obj)
 
     seg1_data = MEPGenerator.get_segment_data(element)
     seg2_data = MEPGenerator.get_segment_data(new_element)

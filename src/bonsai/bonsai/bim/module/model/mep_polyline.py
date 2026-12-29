@@ -319,7 +319,7 @@ class MEPPolylineOperator(SlopedPolylineOperator):
             return
         angle = previous.angle(direction)
         if min(abs(angle - turn) for turn in turns) > self.ANGLE_TOLERANCE:
-            self.report({"WARNING"}, f"The routing preferences do not allow a turn of {degrees(angle):.1f} degrees.")
+            self.warn(f"The routing preferences do not allow a turn of {degrees(angle):.1f} degrees.")
 
     @staticmethod
     def get_polyline_points() -> list[Vector]:
@@ -355,7 +355,7 @@ class MEPPolylineOperator(SlopedPolylineOperator):
         snap = self.hovered_port if snap_type in {"Port", "Occupied Port"} else None
         branch = self.hovered_branch if snap_type == "Branch" else None
         if snap and not snap.is_free:
-            self.report({"WARNING"}, "This port is already connected. Start from a free port instead.")
+            self.warn("This port is already connected. Start from a free port instead.")
             return
         super().handle_inserting_polyline(context, event)
         if snap and self.has_polyline_points():

@@ -38,6 +38,7 @@ from mathutils import Euler, Matrix, Vector
 import bonsai.core.root
 import bonsai.tool as tool
 from bonsai.bim.helper import get_enum_items
+from bonsai.bim.module.model.data import AuthoringData
 from bonsai.bim.module.model.mep_routing import RoutingPreferences, get_fitting_legs, get_fitting_placement
 from bonsai.bim.module.system.data import RoutingData
 from bonsai.bim.module.system.routing import parse_angles
@@ -384,6 +385,27 @@ class TestActiveSystem(Library):
         props.mep_use_active_system = False
         assert len(get_enum_items(props, "relating_type_id", bpy.context)) == 3
 
+    @pytest.mark.parametrize("is_specific_tool", (True, False))
+    def test_the_type_is_kept_or_replaced_when_the_available_types_change(self, is_specific_tool):
+        self._create_type()
+        # Listed before the pipes, so that the class is at another index for the pipe tool.
+        self.file.create_entity("IfcDuctSegmentType", ifcopenshell.guid.new(), Name="Duct")
+        self.type.Name = "DN100"
+        small, medium = self._segment_type("DN40", 0.02), self._segment_type("DN50", 0.025)
+        AuthoringData.load("IfcPipeSegmentType" if is_specific_tool else None)
+        props = tool.Model.get_model_props()
+        props.ifc_class = "IfcPipeSegmentType"
+        system = self._system()
+        self._prefer(system, segment_types=[medium])
+        tool.System.set_active_system(system)
+        for element_type, expected in ((small, medium), (medium, medium), (self.type, medium)):
+            props.relating_type_id = str(element_type.id())
+            props.mep_use_active_system = True
+            assert props.relating_type_id == str(expected.id())
+            props.mep_use_active_system = False
+            assert props.relating_type_id == str(expected.id())
+        assert AuthoringData.data["ifc_element_type"] == ("IfcPipeSegmentType" if is_specific_tool else None)
+
     def test_starting_from_a_type_that_is_hidden(self):
         self._create_type()
         small = self._segment_type("DN40", 0.02)
@@ -522,6 +544,14 @@ class TestEditing(Library):
             (True, "No preferences"),
         ]
         assert RoutingData.data["unusable_fitting_types"] == {str(unusable.id())}
+
+    def test_the_panel_data_is_updated_with_the_active_system(self):
+        self._create_type()
+        system = self._system()
+        RoutingData.load()
+        assert not RoutingData.data["elements"]
+        bpy.ops.bim.select_system_products(system=system.id())
+        assert not RoutingData.is_loaded
 
     @pytest.mark.parametrize("is_system", (True, False))
     def test_drawing_the_form(self, is_system):

@@ -23,6 +23,7 @@ from types import SimpleNamespace
 import bpy
 import ifcopenshell.api.system
 import ifcopenshell.util.element
+import ifcopenshell.util.representation
 import ifcopenshell.util.system
 import pytest
 from mathutils import Matrix, Vector
@@ -109,6 +110,24 @@ class TestStartFromPort(RunFromPort):
         assert bend
         assert self._assert_connected(bend) == 2
         assert second in tool.System.neighbours_at_ports(first)
+
+    @pytest.mark.parametrize("is_mitred", (False, True))
+    def test_the_arc_of_a_bend_between_touching_segments_is_drawn(self, is_mitred):
+        self._create_type()
+        if is_mitred:
+            main, segment = self._draw((0, 0, 3), (2, 0, 3), (2, 2, 3))
+            bend = self._bend(main, segment)
+        else:
+            (main,) = self._draw((0, 0, 3), (2, 0, 3))
+            (segment,) = self._finish(self._start(main, (2, 0, 3)), (2, 2, 3))
+            bend = tool.System.find_bridging_fitting(main, segment)
+        obj = tool.Ifc.get_object(bend)
+        # The radius of the axis is the inner radius of 0.2 and half the size of the pipe.
+        middle = Vector((1.75, 0.25, 3)) + Vector((1, -1, 0)).normalized() * 0.25
+        distances = [(obj.matrix_world @ v.co - middle).length for v in obj.data.vertices]
+        assert sum(distance < 0.055 for distance in distances) >= 16
+        body = ifcopenshell.util.representation.get_representation(bend, "Model", "Body")
+        assert ifcopenshell.util.representation.resolve_representation(body).RepresentationType == "Tessellation"
 
     def test_too_little_room_for_a_bend_still_connects(self):
         self._create_type()
