@@ -1200,7 +1200,7 @@ class DrawPolylineProfile(bpy.types.Operator, MEPPolylineOperator, tool.Ifc.Oper
                                 obj1_guid=tool.Ifc.get_entity(profile1["obj"]).GlobalId,
                                 obj2_guid=tool.Ifc.get_entity(profile2["obj"]).GlobalId,
                             )
-            if self.source_port:
+            if self.source_port or self.source_segment:
                 self.connect_to_source(profiles)
 
     def modal(self, context, event):

@@ -18,7 +18,7 @@
 #
 # This file was generated with the assistance of an AI coding tool.
 
-"""Draw runs of pipe and duct segments that start from an existing port."""
+"""Draw runs of pipe and duct segments that start from an existing port or segment."""
 
 from __future__ import annotations
 
@@ -33,6 +33,7 @@ import ifcopenshell.util.element
 import ifcopenshell.util.system
 from bpy_extras import view3d_utils
 from mathutils import Vector
+from mathutils.geometry import intersect_line_line
 
 import bonsai.tool as tool
 from bonsai.bim.module.model.polyline import SlopedPolylineOperator
@@ -51,8 +52,16 @@ class PortSnap:
     is_free: bool
 
 
+@dataclass
+class BranchSnap:
+    segment: ifcopenshell.entity_instance
+    obj: bpy.types.Object
+    point: Vector
+
+
 class MEPPolylineOperator(SlopedPolylineOperator):
-    """Polyline operator that can start a run from the free port of an existing element."""
+    """Polyline operator that can start a run from the free port of an existing element,
+    or branch off the middle of an existing segment."""
 
     # In pixels.
     PORT_SNAP_DISTANCE = 15
@@ -70,6 +79,10 @@ class MEPPolylineOperator(SlopedPolylineOperator):
         self.source_port: Union[ifcopenshell.entity_instance, None] = None
         self.source_direction: Optional[Vector] = None
         self.port_cache: dict[str, list[PortSnap]] = {}
+        self.hovered_branch: Optional[BranchSnap] = None
+        self.source_segment: Union[ifcopenshell.entity_instance, None] = None
+        self.source_point: Optional[Vector] = None
+        self.branch_cache: dict[str, bool] = {}
 
     def enable_mep(self) -> None:
         self.is_mep = True
@@ -86,7 +99,9 @@ class MEPPolylineOperator(SlopedPolylineOperator):
         if self.has_polyline_points():
             self.align_to_source(context)
         else:
-            self.hover_port(context, self.find_port(context, (event.mouse_region_x, event.mouse_region_y)))
+            mouse = (event.mouse_region_x, event.mouse_region_y)
+            self.hover_port(context, self.find_port(context, mouse))
+            self.hover_branch(context, None if self.hovered_port else self.find_branch(context, mouse))
         return result
 
     def find_port(self, context: bpy.types.Context, mouse: tuple[float, float]) -> Optional[PortSnap]:
@@ -133,14 +148,66 @@ class MEPPolylineOperator(SlopedPolylineOperator):
         self.hovered_port = snap
         if not snap:
             return
-        snap_type = "Port" if snap.is_free else "Occupied Port"
+        self.set_snap(context, "Port" if snap.is_free else "Occupied Port", snap)
+
+    def set_snap(self, context: bpy.types.Context, snap_type: str, snap: Union[PortSnap, BranchSnap]) -> None:
         self.snapping_points = [
             {"point": snap.point, "type": snap_type, "object": snap.obj},
-            *(point for point in self.snapping_points if point["type"] not in {"Port", "Occupied Port"}),
+            *(point for point in self.snapping_points if point["type"] not in {"Port", "Occupied Port", "Branch"}),
         ]
         tool.Snap.update_snapping_point(snap.point, snap_type, snap.obj)
         tool.Snap.clear_snapping_ref()
         self.refresh_slope(context)
+
+    def find_branch(self, context: bpy.types.Context, mouse: tuple[float, float]) -> Optional[BranchSnap]:
+        """The point on the axis of the segment under the mouse."""
+        region, rv3d = context.region, context.region_data
+        margin = self.PORT_SNAP_DISTANCE
+        ray_start = view3d_utils.region_2d_to_origin_3d(region, rv3d, mouse)
+        ray_end = ray_start + view3d_utils.region_2d_to_vector_3d(region, rv3d, mouse)
+        view_x_axis = rv3d.view_matrix.to_3x3().row[0].normalized()
+        candidates = []
+        for obj, (min_x, max_x, min_y, max_y) in self.objs_2d_bbox:
+            if not (min_x - margin <= mouse[0] <= max_x + margin and min_y - margin <= mouse[1] <= max_y + margin):
+                continue
+            if not self.can_branch_off(obj):
+                continue
+            start, end = tool.Model.get_flow_segment_axis(obj)
+            # There is no intersection if the segment is seen end on.
+            if not (points := intersect_line_line(start, end, ray_start, ray_end)):
+                continue
+            point = points[0]
+            if not 0 < (point - start).dot(end - start) < (end - start).length_squared:
+                continue
+            co = view3d_utils.location_3d_to_region_2d(region, rv3d, point)
+            edge = view3d_utils.location_3d_to_region_2d(
+                region, rv3d, point + view_x_axis * max(obj.dimensions.x, obj.dimensions.y) / 2
+            )
+            if not co or not edge:
+                continue
+            distance, radius = (co - Vector(mouse)).length, (edge - co).length
+            if distance <= max(margin, radius):
+                depth = -(rv3d.view_matrix @ point).z
+                candidates.append((distance > radius, depth, BranchSnap(tool.Ifc.get_entity(obj), obj, point)))
+        return min(candidates, key=lambda c: c[:2])[2] if candidates else None
+
+    def can_branch_off(self, obj: bpy.types.Object) -> bool:
+        if obj.name not in self.branch_cache:
+            element = tool.Ifc.get_entity(obj)
+            self.branch_cache[obj.name] = bool(
+                element
+                and element.is_a("IfcFlowSegment")
+                and (element_type := ifcopenshell.util.element.get_type(element))
+                and element_type.is_a() == self.relating_type.is_a()
+                and tool.System.has_parametric_body(element)
+                and not tool.Array.is_array_child(element)
+            )
+        return self.branch_cache[obj.name]
+
+    def hover_branch(self, context: bpy.types.Context, snap: Optional[BranchSnap]) -> None:
+        self.hovered_branch = snap
+        if snap:
+            self.set_snap(context, "Branch", snap)
 
     def align_to_source(self, context: bpy.types.Context) -> None:
         """Suggest to continue straight on from the port when the mouse is close to its direction."""
@@ -167,29 +234,46 @@ class MEPPolylineOperator(SlopedPolylineOperator):
     def handle_inserting_polyline(self, context: bpy.types.Context, event: bpy.types.Event) -> None:
         had_points = self.has_polyline_points()
         is_click = not self.tool_state.is_input_on and event.value == "RELEASE" and event.type == "LEFTMOUSE"
-        snap = self.hovered_port if self.is_mep and is_click and not had_points else None
+        can_start = self.is_mep and is_click and not had_points
+        # Another snap may have been picked instead of the port or branch.
+        snap_type = self.snapping_points[0]["type"] if can_start else None
+        snap = self.hovered_port if snap_type in {"Port", "Occupied Port"} else None
+        branch = self.hovered_branch if snap_type == "Branch" else None
         if snap and not snap.is_free:
             self.report({"WARNING"}, "This port is already connected. Start from a free port instead.")
             return
         super().handle_inserting_polyline(context, event)
         if snap and self.has_polyline_points():
             self.start_from_port(context, snap)
+        elif branch and self.has_polyline_points():
+            self.start_from_branch(branch)
         elif had_points and not self.has_polyline_points():
             self.source_port = self.source_direction = None
+            self.source_segment = self.source_point = None
 
     def start_from_port(self, context: bpy.types.Context, snap: PortSnap) -> None:
         self.source_port = snap.port
         self.source_direction = tool.System.get_port_direction(snap.port)
         self.hovered_port = None
-        # A locked plane would otherwise move the point away from the port.
-        point = tool.Model.get_polyline_props().insertion_polyline[0].polyline_points[0]
-        point.x, point.y, point.z = point.position = snap.point
-        props = tool.Model.get_model_props()
-        if props.mep_inherit_from_port:
-            self.inherit_type(props)
+        self.move_start(snap.point)
+        self.inherit_type(tool.System.get_port_segment_type(snap.port))
 
-    def inherit_type(self, props: BIMModelProperties) -> None:
-        source_type = tool.System.get_port_segment_type(self.source_port)
+    def start_from_branch(self, snap: BranchSnap) -> None:
+        self.source_segment = snap.segment
+        self.source_point = snap.point
+        self.hovered_branch = None
+        self.move_start(snap.point)
+        self.inherit_type(ifcopenshell.util.element.get_type(snap.segment))
+
+    def move_start(self, co: Vector) -> None:
+        # A locked plane would otherwise move the point away from the port or segment.
+        point = tool.Model.get_polyline_props().insertion_polyline[0].polyline_points[0]
+        point.x, point.y, point.z = point.position = co
+
+    def inherit_type(self, source_type: Union[ifcopenshell.entity_instance, None]) -> None:
+        props: BIMModelProperties = tool.Model.get_model_props()
+        if not props.mep_inherit_from_port:
+            return
         if not source_type or source_type == self.relating_type or source_type.is_a() != self.relating_type.is_a():
             return
         self.relating_type = source_type
@@ -201,7 +285,31 @@ class MEPPolylineOperator(SlopedPolylineOperator):
     # Connecting the new run
 
     def connect_to_source(self, profiles: list[dict[str, Any]]) -> None:
-        """Connect the new segments to the port they were started from."""
+        """Connect the new segments to the port or segment they were started from."""
+        if self.source_port:
+            self.connect_to_port(profiles)
+        elif self.source_segment:
+            self.connect_to_segment(profiles)
+
+    def connect_to_segment(self, profiles: list[dict[str, Any]]) -> None:
+        # lazy import to avoid circular import errors
+        from bonsai.bim.module.model.mep_junction import BranchJunction, JunctionError
+
+        segments = [tool.Ifc.get_entity(profile["obj"]) for profile in profiles]
+        for system in ifcopenshell.util.system.get_element_systems(self.source_segment):
+            ifcopenshell.api.system.assign_system(tool.Ifc.get(), products=segments, system=system)
+        try:
+            junction = BranchJunction(self.source_segment, self.source_point, segments[0])
+        except JunctionError as e:
+            self.report({"WARNING"}, f"Drawn without connecting it to the existing segment. {e}")
+            return
+        junction.create()
+        if junction.branch_flow in OPPOSITE_FLOW:
+            tool.System.set_run_flow(junction.fitting_port, junction.branch_flow, segments)
+        for warning in junction.warnings:
+            self.report({"WARNING"}, warning)
+
+    def connect_to_port(self, profiles: list[dict[str, Any]]) -> None:
         source_element = tool.System.get_port_relating_element(self.source_port)
         segments = [tool.Ifc.get_entity(profile["obj"]) for profile in profiles]
         start = profiles[0]["coords"][0]

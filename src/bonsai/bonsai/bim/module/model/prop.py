@@ -285,8 +285,8 @@ class BIMModelProperties(PropertyGroup):
     getter_enum = {"ifc_class": get_ifc_class, "relating_type": get_relating_type_id}
     extrusion_depth: bpy.props.FloatProperty(name="Extrusion Depth", min=0.001, default=42.0, subtype="DISTANCE")
     mep_inherit_from_port: bpy.props.BoolProperty(
-        name="Inherit Type From Port",
-        description="Continue with the type of the existing segment when drawing is started from a port",
+        name="Inherit Type From Source",
+        description="Continue with the type of the existing segment when drawing is started from a port or a segment",
         default=True,
     )
     mep_slope_mode: bpy.props.EnumProperty(

@@ -636,7 +636,7 @@ class CreateObjectUI:
                 row.prop(
                     data=cls.props,
                     property="mep_inherit_from_port",
-                    text="Inherit Type From Port" if ui_context != "TOOL_HEADER" else "",
+                    text="Inherit Type" if ui_context != "TOOL_HEADER" else "",
                     icon="LINKED",
                 )
 

@@ -65,7 +65,10 @@ class MEPNetwork(NewFile):
             point = polyline.polyline_points.add()
             point.x, point.y, point.z = co
         operator = SimpleNamespace(
-            relating_type=self.type, is_slight_turn=DrawPolylineProfile.is_slight_turn, source_port=None
+            relating_type=self.type,
+            is_slight_turn=DrawPolylineProfile.is_slight_turn,
+            source_port=None,
+            source_segment=None,
         )
         DrawPolylineProfile.create_profiles_from_polyline(operator, bpy.context)
         return [e for e in self.file.by_type("IfcFlowSegment") if e not in existing]
