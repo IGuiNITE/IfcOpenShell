@@ -284,6 +284,11 @@ class BIMModelProperties(PropertyGroup):
     updating: bpy.props.BoolProperty(default=False)
     getter_enum = {"ifc_class": get_ifc_class, "relating_type": get_relating_type_id}
     extrusion_depth: bpy.props.FloatProperty(name="Extrusion Depth", min=0.001, default=42.0, subtype="DISTANCE")
+    mep_inherit_from_port: bpy.props.BoolProperty(
+        name="Inherit Type From Port",
+        description="Continue with the type of the existing segment when drawing is started from a port",
+        default=True,
+    )
     mep_slope_mode: bpy.props.EnumProperty(
         name="Slope Mode",
         description="How the elevation of new pipe and duct segments is set while drawing",
@@ -426,6 +431,7 @@ class BIMModelProperties(PropertyGroup):
         icon_id: int
         updating: bool
         extrusion_depth: float
+        mep_inherit_from_port: bool
         mep_slope_mode: Literal["FREE", "DOWN", "UP", "FLAT"]
         mep_slope: float
         cardinal_point: Literal[

@@ -1445,6 +1445,7 @@ class MEPAddBend(bpy.types.Operator, tool.Ifc.Operator):
             self.end_length,
             self.radius + profile_dim[lateral_axis],
             arc_resolution=24,
+            allow_overlap=True,
         )
         if _bend_centerline_world["valid"]:
             # The bend fitting covers the straight start_length leg, the arc,
@@ -1794,9 +1795,13 @@ def compute_bend_preview_polylines(
     end_length: float,
     radius: float,
     arc_resolution: int = 24,
+    allow_overlap: bool = False,
 ):
     """Compute the centerline polylines visualising a bend between two MEP
     segments WITHOUT mutating IFC or Blender state.
+
+    :param allow_overlap: Also accept segments that reach up to or past the intersection,
+        because they are going to be trimmed to fit the bend.
 
     Returns a dict with keys:
 
@@ -1830,7 +1835,7 @@ def compute_bend_preview_polylines(
         (end_far, intersection_point),
     ]
 
-    if not _intersection_past_near(intersection_point, start_near, start_far):
+    if not allow_overlap and not _intersection_past_near(intersection_point, start_near, start_far):
         return {
             "valid": False,
             "reason": "intersection_inside_start",
@@ -1839,7 +1844,7 @@ def compute_bend_preview_polylines(
             "arc": [],
             "invalid_axes": invalid_axes,
         }
-    if not _intersection_past_near(intersection_point, end_near, end_far):
+    if not allow_overlap and not _intersection_past_near(intersection_point, end_near, end_far):
         return {
             "valid": False,
             "reason": "intersection_inside_end",
@@ -1849,8 +1854,9 @@ def compute_bend_preview_polylines(
             "invalid_axes": invalid_axes,
         }
 
-    dir_into_start = start_near - intersection_point
-    dir_into_end = end_near - intersection_point
+    # The near ends may be at the intersection, so use the far ends for the directions.
+    dir_into_start = start_far - intersection_point
+    dir_into_end = end_far - intersection_point
     if dir_into_start.length < 1e-6 or dir_into_end.length < 1e-6:
         return {"valid": False, "leg_a": None, "leg_b": None, "arc": []}
     dir_into_start.normalize()

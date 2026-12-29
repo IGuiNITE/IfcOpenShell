@@ -43,7 +43,7 @@ from bonsai.bim.module.model.decorator import (
     ProductDecorator,
     ProfileDecorator,
 )
-from bonsai.bim.module.model.polyline import SlopedPolylineOperator
+from bonsai.bim.module.model.mep_polyline import MEPPolylineOperator
 
 # Mitring segments that are almost in line, e.g. where the slope of a run changes, would extend them way past
 # their joint. Flow segments below this angle in degrees are butted instead.
@@ -1135,7 +1135,7 @@ class EditExtrusionAxis(bpy.types.Operator, tool.Ifc.Operator):
         return {"FINISHED"}
 
 
-class DrawPolylineProfile(bpy.types.Operator, SlopedPolylineOperator, tool.Ifc.Operator):
+class DrawPolylineProfile(bpy.types.Operator, MEPPolylineOperator, tool.Ifc.Operator):
     bl_idname = "bim.draw_polyline_profile"
     bl_label = "Draw Polyline Profile"
     bl_options = {"REGISTER", "UNDO"}
@@ -1146,7 +1146,7 @@ class DrawPolylineProfile(bpy.types.Operator, SlopedPolylineOperator, tool.Ifc.O
 
     def __init__(self, *args, **kwargs):
         bpy.types.Operator.__init__(self, *args, **kwargs)
-        SlopedPolylineOperator.__init__(self)
+        MEPPolylineOperator.__init__(self)
         self.input_options = ["D", "A", "X", "Y", "Z"]
         self.input_ui = tool.Polyline.create_input_ui(input_options=self.input_options)
         self.relating_type = None
@@ -1157,7 +1157,7 @@ class DrawPolylineProfile(bpy.types.Operator, SlopedPolylineOperator, tool.Ifc.O
         if self.relating_type and (
             self.relating_type.is_a("IfcPipeSegmentType") or self.relating_type.is_a("IfcDuctSegmentType")
         ):
-            self.enable_slope()
+            self.enable_mep()
 
     @staticmethod
     def is_slight_turn(profile1: dict[str, Any], profile2: dict[str, Any]) -> bool:
@@ -1200,6 +1200,8 @@ class DrawPolylineProfile(bpy.types.Operator, SlopedPolylineOperator, tool.Ifc.O
                                 obj1_guid=tool.Ifc.get_entity(profile1["obj"]).GlobalId,
                                 obj2_guid=tool.Ifc.get_entity(profile2["obj"]).GlobalId,
                             )
+            if self.source_port:
+                self.connect_to_source(profiles)
 
     def modal(self, context, event):
         return IfcStore.execute_ifc_operator(self, context, event, method="MODAL")
@@ -1219,10 +1221,7 @@ class DrawPolylineProfile(bpy.types.Operator, SlopedPolylineOperator, tool.Ifc.O
             self.handle_mouse_move(context, event)
             return {"PASS_THROUGH"}
 
-        if self.can_slope:
-            self.handle_instructions(context, self.slope_instructions, [self.get_slope_info()])
-        else:
-            self.handle_instructions(context)
+        self.clear_warning(event)
 
         self.handle_mouse_move(context, event, should_round=True)
 
@@ -1251,6 +1250,8 @@ class DrawPolylineProfile(bpy.types.Operator, SlopedPolylineOperator, tool.Ifc.O
         if cancel is not None:
             return cancel
 
+        # After the event is handled, so that a changed slope is shown right away.
+        self.show_instructions(context)
         return {"RUNNING_MODAL"}
 
     def invoke(self, context, event):
