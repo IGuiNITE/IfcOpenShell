@@ -1221,10 +1221,7 @@ class DrawPolylineProfile(bpy.types.Operator, MEPPolylineOperator, tool.Ifc.Oper
             self.handle_mouse_move(context, event)
             return {"PASS_THROUGH"}
 
-        if self.can_slope:
-            self.handle_instructions(context, self.slope_instructions, [self.get_slope_info()])
-        else:
-            self.handle_instructions(context)
+        self.clear_warning(event)
 
         self.handle_mouse_move(context, event, should_round=True)
 
@@ -1253,6 +1250,8 @@ class DrawPolylineProfile(bpy.types.Operator, MEPPolylineOperator, tool.Ifc.Oper
         if cancel is not None:
             return cancel
 
+        # After the event is handled, so that a changed slope is shown right away.
+        self.show_instructions(context)
         return {"RUNNING_MODAL"}
 
     def invoke(self, context, event):

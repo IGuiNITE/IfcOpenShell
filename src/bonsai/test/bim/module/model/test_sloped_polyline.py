@@ -137,3 +137,19 @@ class TestSlopedPolylineOperator(NewFile):
         operator = self._operator(points, mouse=(0, 10, 0), mode="FLAT")
         operator.handle_inserting_polyline(bpy.context, key("C"))
         assert self._points()[-1] == (0, 0, 3)
+
+    def test_the_instructions_show_the_slope_and_warnings_until_the_next_key(self):
+        operator = self._operator([(0, 0, 3)], mouse=(10, 0, 0), mode="DOWN", slope=1.5)
+        shown = []
+        operator.handle_instructions = lambda context, instructions={}, custom_info=(), overwrite=False: shown.append(
+            (custom_info[-1], overwrite)
+        )
+        operator.show_instructions(bpy.context)
+        operator.warn("Something is wrong.")
+        operator.clear_warning(key("MOUSEMOVE", "NOTHING"))
+        operator.show_instructions(bpy.context)
+        operator.clear_warning(key("LEFTMOUSE"))
+        operator.show_instructions(bpy.context)
+        slope = (operator.get_slope_info(), False)
+        assert shown == [slope, ("Something is wrong.", True), slope]
+        assert operator.reports == ["Something is wrong."]
