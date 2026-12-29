@@ -978,19 +978,21 @@ class MEPAddTransition(bpy.types.Operator, tool.Ifc.Operator):
         # setup start / end points
         start_segment_data = MEPGenerator.get_segment_data(start_element)
         end_segment_data = MEPGenerator.get_segment_data(end_element)
+        # use id() to match by the exact vector objects and not by their values
+        # since vectors position could match
         points_ports_map = {
-            start_segment_data["start_point"]: start_segment_data["start_port"],
-            start_segment_data["end_point"]: start_segment_data["end_port"],
-            end_segment_data["start_point"]: end_segment_data["start_port"],
-            end_segment_data["end_point"]: end_segment_data["end_port"],
+            id(start_segment_data["start_point"]): start_segment_data["start_port"],
+            id(start_segment_data["end_point"]): start_segment_data["end_port"],
+            id(end_segment_data["start_point"]): end_segment_data["start_port"],
+            id(end_segment_data["end_point"]): end_segment_data["end_port"],
         }
         # transition points
         (start_point, end_point), (first_segment_start, second_segment_end) = tool.Cad.closest_points(
             (start_segment_data["start_point"], start_segment_data["end_point"]),
             (end_segment_data["start_point"], end_segment_data["end_point"]),
         )
-        start_port = points_ports_map[start_point]
-        end_port = points_ports_map[end_point]
+        start_port = points_ports_map[id(start_point)]
+        end_port = points_ports_map[id(end_point)]
         start_point_on_origin = start_point == start_segment_data["start_point"]
         start_connection = "ATSTART" if start_point_on_origin else "ATEND"
         start_segment_sign = -1 if start_point_on_origin else 1
