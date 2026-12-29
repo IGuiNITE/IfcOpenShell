@@ -832,12 +832,13 @@ class PolylineDecorator(tool.Blender.ViewportDecorator):
         elif snap_prop.snap_type == "Face":
             draw_circle_2d(coords, decorator_color_object_active, padding)
             return
-        elif snap_prop.snap_type in {"Port", "Occupied Port"}:
+        elif snap_prop.snap_type in {"Port", "Occupied Port", "Branch"}:
             prefs = tool.Blender.get_addon_preferences()
-            is_free = snap_prop.snap_type == "Port"
-            color = prefs.decorator_color_special if is_free else prefs.decorator_color_error
+            is_occupied = snap_prop.snap_type == "Occupied Port"
+            color = prefs.decorator_color_error if is_occupied else prefs.decorator_color_special
             draw_circle_2d(coords, color, padding)
-            draw_circle_2d(coords, color, padding / 2)
+            if snap_prop.snap_type != "Branch":
+                draw_circle_2d(coords, color, padding / 2)
             return
         else:
             return
