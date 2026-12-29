@@ -77,6 +77,7 @@ class BIM_PT_systems(Panel):
         active_system_item = self.props.active_system_ui_item
         row = self.layout.row(align=True)
         row.prop(self.props, "should_draw_decorations")
+        row.operator("bim.validate_mep_connections", text="", icon="CHECKMARK")
 
         row = self.layout.row()
         if active_system := SystemData.data["active_system"]:

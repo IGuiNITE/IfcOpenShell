@@ -57,6 +57,7 @@ from bonsai.bim.module.model.decorator import (
     WallFilletPreviewDecorator,
     WallSystemPathDecorator,
 )
+from bonsai.bim.module.model.mep_connectivity import PortGapDecorator
 from bonsai.bim.module.model.wall import WallGizmoPreviewDecorator
 from bonsai.bim.module.nest.decorator import NestDecorator
 from bonsai.bim.module.structural.decorator import LoadsDecorator, show_loads_after_load
@@ -541,6 +542,7 @@ def _install_viewport_overlays() -> None:
     DoorSwingReadonlyDecorator.uninstall()
     ArrayPreviewDecorator.uninstall()
     ArraySelectionHighlightDecorator.uninstall()
+    PortGapDecorator.uninstall()
     LoadsDecorator.uninstall()
     LoadsDecorator.is_picking = False  # Loading a file ends running operators.
     uninstall_decorator_cache_handlers()

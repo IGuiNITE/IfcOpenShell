@@ -25,6 +25,7 @@ touching the model, so that an edit that cannot be resolved is refused as a whol
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from math import pi, radians, tan
 from typing import TYPE_CHECKING, Literal, Union
@@ -64,12 +65,14 @@ class Bend:
 
 
 @dataclass
-class SlopePlan:
+class NetworkPlan:
     axes: dict[ifcopenshell.entity_instance, Axis] = field(default_factory=dict)
-    """New start and end of the segments that are tilted, or stretched if they are vertical."""
-    drops: dict[ifcopenshell.entity_instance, float] = field(default_factory=dict)
-    """Vertical offset of the elements that are moved as they are."""
+    """New start and end of the segments that are tilted, stretched or moved."""
+    offsets: dict[ifcopenshell.entity_instance, Vector] = field(default_factory=dict)
+    """Offset of the elements that are moved as they are."""
     bends: dict[ifcopenshell.entity_instance, Bend] = field(default_factory=dict)
+    recut: set[ifcopenshell.entity_instance] = field(default_factory=set)
+    """Segments that stay where they are, but that are mitred with a segment that was changed before."""
 
 
 def get_run(axis: Axis) -> float:
@@ -102,10 +105,10 @@ class SlopePlanner:
         self.scope = scope
         # The slope when moving away from the anchor.
         self.slope = slope if anchor == "START" else -slope
-        self.plan = SlopePlan()
+        self.plan = NetworkPlan()
         self.visited: set[ifcopenshell.entity_instance] = {segment}
 
-    def create_plan(self) -> SlopePlan:
+    def create_plan(self) -> NetworkPlan:
         axis = self.get_axis(self.segment)
         if is_vertical(axis):
             raise SlopeError("A vertical segment has no slope to edit.")
@@ -202,7 +205,7 @@ class SlopePlanner:
         self, element: ifcopenshell.entity_instance, previous: ifcopenshell.entity_instance, drop: float
     ) -> None:
         if abs(drop) > TOLERANCE:
-            self.plan.drops[element] = drop
+            self.plan.offsets[element] = Vector((0, 0, drop))
         elif self.scope == "SEGMENT":
             return
         for port in tool.System.get_ports(element):
@@ -299,8 +302,8 @@ class SlopePlanner:
         return self.get_neighbour(self.get_segment_port(segment, at_start=False)) == previous
 
 
-def apply_slope_plan(plan: SlopePlan) -> None:
-    affected = set(plan.axes) | set(plan.drops)
+def apply_network_plan(plan: NetworkPlan) -> None:
+    affected = set(plan.axes) | set(plan.offsets)
     for element in affected:
         tool.Model.sync_object_ifc_position(tool.Ifc.get_object(element))
 
@@ -308,26 +311,31 @@ def apply_slope_plan(plan: SlopePlan) -> None:
         obj = tool.Ifc.get_object(element)
         old_axis = tool.Model.get_flow_segment_axis(obj)
         rotation = (old_axis[1] - old_axis[0]).rotation_difference(axis[1] - axis[0])
-        # A tilt happens in the vertical plane of the segment, so profiles that were level stay level.
+        # When the slope is edited this is in the vertical plane of the segment, so level profiles stay level.
         obj.matrix_world = Matrix.LocRotScale(axis[0], rotation @ obj.matrix_world.to_quaternion(), None)
-    for element, drop in plan.drops.items():
-        tool.Ifc.get_object(element).location.z += drop
+    for element, offset in plan.offsets.items():
+        tool.Ifc.get_object(element).location += offset
     bpy.context.view_layer.update()
-    for element in plan.drops:
+    for element in plan.offsets:
         tool.Model.sync_object_ifc_position(tool.Ifc.get_object(element))
 
     for element, axis in plan.axes.items():
         DumbProfileJoiner().recreate_profile(element, tool.Ifc.get_object(element), list(axis), list(axis))
 
     # Mitres are cut in both segments, including the ones that did not tilt themselves.
-    for element in get_path_neighbours(plan.axes) - set(plan.axes):
+    recut = get_path_neighbours(plan.recut)
+    if recut:
+        recut |= plan.recut
+    for element in (get_path_neighbours(plan.axes) | recut) - set(plan.axes):
         DumbProfileJoiner().recreate_profile(element, tool.Ifc.get_object(element))
 
     for bend in plan.bends.values():
         recreate_bend(bend)
 
 
-def get_path_neighbours(elements: dict[ifcopenshell.entity_instance, Axis]) -> set[ifcopenshell.entity_instance]:
+def get_path_neighbours(
+    elements: Iterable[ifcopenshell.entity_instance],
+) -> set[ifcopenshell.entity_instance]:
     neighbours = set()
     for element in elements:
         neighbours.update(rel.RelatedElement for rel in element.ConnectedTo)
@@ -416,7 +424,7 @@ class EditMEPSlope(bpy.types.Operator, tool.Ifc.Operator):
         except SlopeError as e:
             self.report({"ERROR"}, str(e))
             return {"CANCELLED"}
-        apply_slope_plan(plan)
+        apply_network_plan(plan)
         # Recreating bends changes the selection.
         tool.Blender.set_objects_selection(
             context, obj, [o for o in selected_objects if tool.Blender.is_valid_data_block(o)]

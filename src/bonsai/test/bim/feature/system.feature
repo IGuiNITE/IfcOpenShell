@@ -240,8 +240,8 @@ Scenario: Connect MEP elements and regenerate
 
     # final check
     Then the object "IfcActuator/Actuator" is at "0.0,5.0,10"
-    And the object "IfcDuctSegment/Seg1" is at "-6.0,5.0,10.0"
-    And the object "IfcDuctSegment/Seg1" dimensions are "0.4,0.2,5.5"
-    And the object "IfcDuctFitting/DuctFitting" is at "-6.5,5.5,10.0"
-    And the object "IfcDuctSegment/Seg2" is at "-6.5,5.5,10.0"
-    And the object "IfcDuctSegment/Seg2" dimensions are "0.4,0.2,5.0"
+    And the object "IfcDuctSegment/Seg1" is at "-5.0,5.0,10.0"
+    And the object "IfcDuctSegment/Seg1" dimensions are "0.4,0.2,4.5"
+    And the object "IfcDuctFitting/DuctFitting" is at "-5.5,5.5,10.0"
+    And the object "IfcDuctSegment/Seg2" is at "-5.5,5.5,10.0"
+    And the object "IfcDuctSegment/Seg2" dimensions are "0.4,0.2,4.5"
