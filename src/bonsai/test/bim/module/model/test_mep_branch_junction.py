@@ -106,6 +106,29 @@ class TestTee(Branch):
         assert set(tool.System.neighbours_at_ports(bend)) == {far, second}
         assert self._assert_connected(tee, bend) == 5
 
+    @pytest.mark.parametrize("is_far_end", (True, False))
+    def test_a_mitred_corner_of_the_host_stays_mitred(self, is_far_end):
+        self._create_type()
+        if is_far_end:
+            host, other = self._draw((0, 0, 3), (4, 0, 3), (4, 4, 3))
+        else:
+            other, host = self._draw((4, 4, 3), (4, 0, 3), (0, 0, 3))
+        end = self._axis(host)[1 if is_far_end else 0]
+        tee, far, _ = self._branch(host, (1, 0, 3), (1, 2, 3))
+        corner = far if is_far_end else host
+        rels = [*corner.ConnectedTo, *corner.ConnectedFrom]
+        assert [(rel.Description, {rel.RelatingElement, rel.RelatedElement}) for rel in rels] == [
+            ("MITRE", {corner, other})
+        ]
+        assert len([*other.ConnectedTo, *other.ConnectedFrom]) == 1
+        assert self._axis(corner)[1 if is_far_end else 0] == end
+        assert other in tool.System.neighbours_at_ports(corner)
+        assert self._assert_connected(tee) == 3
+        obj = tool.Ifc.get_object(corner)
+        verts = [obj.matrix_world @ v.co for v in obj.data.vertices]
+        assert max(v.x for v in verts) == pytest.approx(4.05, abs=2e-3)
+        assert max(v.x + v.y for v in verts) == pytest.approx(4, abs=1e-3)
+
     def test_a_branch_with_several_segments_off_a_riser(self):
         self._create_type()
         (host,) = self._draw((0, 0, 0), (0, 0, 3))

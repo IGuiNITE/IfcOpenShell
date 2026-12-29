@@ -355,7 +355,7 @@ class MEPPolylineOperator(SlopedPolylineOperator):
         snap = self.hovered_port if snap_type in {"Port", "Occupied Port"} else None
         branch = self.hovered_branch if snap_type == "Branch" else None
         if snap and not snap.is_free:
-            self.report({"WARNING"}, "This port is already connected. Start from a free port instead.")
+            self.warn("This port is already connected. Start from a free port instead.")
             return
         super().handle_inserting_polyline(context, event)
         if snap and self.has_polyline_points():
