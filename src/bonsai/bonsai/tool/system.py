@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections import deque
 from enum import Enum
@@ -25,10 +26,12 @@ from typing import TYPE_CHECKING, Any, Optional, Union
 
 import bpy
 import ifcopenshell.api.geometry
+import ifcopenshell.api.pset
 import ifcopenshell.api.system
 import ifcopenshell.util.element
 import ifcopenshell.util.placement
 import ifcopenshell.util.system
+import ifcopenshell.util.unit
 from mathutils import Matrix, Vector
 
 import bonsai.bim.helper
@@ -42,7 +45,7 @@ from bonsai.bim import import_ifc
 # a top-level import would trigger a partial-init cycle through tool.Ifc.Operator.
 
 if TYPE_CHECKING:
-    from bonsai.bim.module.system.prop import BIMSystemProperties, BIMZoneProperties
+    from bonsai.bim.module.system.prop import BIMRoutingProperties, BIMSystemProperties, BIMZoneProperties
 
 
 _DIRECTION_FROM_FLOW_PAIR: dict[tuple[str, str], str] = {
@@ -64,6 +67,10 @@ class System(bonsai.core.tool.System):
     @classmethod
     def get_system_props(cls) -> BIMSystemProperties:
         return bpy.context.scene.BIMSystemProperties
+
+    @classmethod
+    def get_routing_props(cls) -> BIMRoutingProperties:
+        return bpy.context.scene.BIMRoutingProperties
 
     @classmethod
     def get_zone_props(cls) -> BIMZoneProperties:
@@ -293,6 +300,8 @@ class System(bonsai.core.tool.System):
     @classmethod
     def set_active_system(cls, system: ifcopenshell.entity_instance) -> None:
         cls.get_system_props().active_system_id = system.id()
+        # The segment types that can be drawn may depend on the active system.
+        tool.Model.update_routing_types()
 
     @classmethod
     def get_active_system(cls) -> Union[ifcopenshell.entity_instance, None]:
@@ -710,6 +719,80 @@ class System(bonsai.core.tool.System):
             connected_port.FlowDirection = opposite_flow
             port = next(p for p in ports if p != connected_port)
             port.FlowDirection = flow
+
+    @classmethod
+    def get_run(cls, port: ifcopenshell.entity_instance) -> list[ifcopenshell.entity_instance]:
+        """The elements from a port onwards, up to the first that does not have exactly two ports."""
+        results: list[ifcopenshell.entity_instance] = []
+        while connected_port := cls.get_connected_port(port):
+            element = cls.get_port_relating_element(connected_port)
+            ports = cls.get_ports(element) if element else []
+            if len(ports) != 2 or element in results:
+                break
+            results.append(element)
+            port = next(p for p in ports if p != connected_port)
+        return results
+
+    ROUTING_PSET = "BBIM_RoutingPreferences"
+
+    @classmethod
+    def get_routing_preferences(cls, element: ifcopenshell.entity_instance) -> Union[dict[str, Any], None]:
+        """The routing preferences of a segment type or a system, with lengths in SI units and angles in degrees."""
+        text = ifcopenshell.util.element.get_pset(element, cls.ROUTING_PSET, "Data")
+        if not text:
+            return None
+        data = json.loads(text)
+        unit_scale = ifcopenshell.util.unit.calculate_unit_scale(tool.Ifc.get())
+
+        def get_length(key: str) -> Union[float, None]:
+            return None if data.get(key) is None else data[key] * unit_scale
+
+        def get_type(global_id: Union[str, None]) -> Union[ifcopenshell.entity_instance, None]:
+            try:
+                return tool.Ifc.get().by_guid(global_id) if global_id else None
+            except RuntimeError:
+                return None  # The type was removed.
+
+        fittings = []
+        for row in data.get("fittings", []):
+            types = {key: get_type(row.get(key)) for key in ("fitting_type", "segment_type", "other_segment_type")}
+            # A fitting that was meant for a segment type which is gone should not be used for others instead.
+            if types["fitting_type"] and all(types[key] or not row.get(key) for key in types):
+                fittings.append(types)
+        return {
+            "angles": data.get("angles", []),
+            "bend_radius": get_length("bend_radius"),
+            "bend_length": get_length("bend_length"),
+            "segment_types": [t for global_id in data.get("segment_types", []) if (t := get_type(global_id))],
+            "fittings": fittings,
+        }
+
+    @classmethod
+    def set_routing_preferences(
+        cls, element: ifcopenshell.entity_instance, preferences: Union[dict[str, Any], None]
+    ) -> None:
+        """Store preferences as returned by :meth:`get_routing_preferences`, or remove them if there are none."""
+        ifc_file = tool.Ifc.get()
+        pset = ifcopenshell.util.element.get_pset(element, cls.ROUTING_PSET)
+        if not preferences or all(value is None or value == [] for value in preferences.values()):
+            if pset:
+                ifcopenshell.api.pset.remove_pset(ifc_file, product=element, pset=ifc_file.by_id(pset["id"]))
+            return
+        unit_scale = ifcopenshell.util.unit.calculate_unit_scale(ifc_file)
+        data = {
+            "angles": preferences["angles"],
+            "segment_types": [t.GlobalId for t in preferences["segment_types"]],
+            "fittings": [{k: v.GlobalId for k, v in row.items() if v} for row in preferences["fittings"]],
+        }
+        for key in ("bend_radius", "bend_length"):
+            if preferences[key] is not None:
+                data[key] = preferences[key] / unit_scale
+        if pset:
+            pset = ifc_file.by_id(pset["id"])
+        else:
+            pset = ifcopenshell.api.pset.add_pset(ifc_file, product=element, name=cls.ROUTING_PSET)
+        text = ifc_file.create_entity("IfcText", json.dumps(data))
+        ifcopenshell.api.pset.edit_pset(ifc_file, pset=pset, properties={"Data": text})
 
     @classmethod
     def get_flow_element_controls(cls, element: ifcopenshell.entity_instance) -> list[ifcopenshell.entity_instance]:

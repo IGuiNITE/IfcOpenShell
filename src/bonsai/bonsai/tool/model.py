@@ -1032,6 +1032,27 @@ class Model(bonsai.core.tool.Model):
             ifcopenshell.api.pset.remove_pset(tool.Ifc.get(), product=element, pset=pset)
 
     @classmethod
+    def get_routing_types(cls, ifc_class: str) -> list[ifcopenshell.entity_instance]:
+        """The segment types that new segments are limited to by the active system, if any."""
+        if ifc_class not in {"IfcDuctSegmentType", "IfcPipeSegmentType"}:
+            return []
+        if not cls.get_model_props().mep_use_active_system or not (system := tool.System.get_active_system()):
+            return []
+        preferences = tool.System.get_routing_preferences(system)
+        return [t for t in preferences["segment_types"] if t.is_a(ifc_class)] if preferences else []
+
+    @classmethod
+    def update_routing_types(cls) -> None:
+        """Refresh the available segment types, and pick the default of the active system if needed."""
+        from bonsai.bim.module.model.data import AuthoringData
+
+        AuthoringData.is_loaded = False
+        props = cls.get_model_props()
+        types = cls.get_routing_types(tool.Blender.get_enum_safe(props, "ifc_class") or "")
+        if types and tool.Blender.get_enum_safe(props, "relating_type_id") not in {str(t.id()) for t in types}:
+            props.relating_type_id = str(types[0].id())
+
+    @classmethod
     def get_flow_segment_axis(cls, obj: bpy.types.Object) -> tuple[Vector, Vector]:
         z_values = [v[2] for v in obj.bound_box]
         return (obj.matrix_world @ Vector((0, 0, min(z_values))), obj.matrix_world @ Vector((0, 0, max(z_values))))

@@ -639,6 +639,15 @@ class CreateObjectUI:
                     text="Inherit Type" if ui_context != "TOOL_HEADER" else "",
                     icon="LINKED",
                 )
+                row = cls.layout.row(align=True) if ui_context != "TOOL_HEADER" else row
+                row.prop(
+                    data=cls.props,
+                    property="mep_restrict_angles",
+                    text="Restrict Angles" if ui_context != "TOOL_HEADER" else "",
+                    icon="DRIVER_ROTATIONAL_DIFFERENCE",
+                )
+                row = cls.layout.row(align=True) if ui_context != "TOOL_HEADER" else row
+                row.prop(data=cls.props, property="mep_use_active_system", text="Active System", icon="NETWORK_DRIVE")
 
         ### this neeeds to move
         elif ifc_class in ("IfcSpaceType"):

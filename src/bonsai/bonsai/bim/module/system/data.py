@@ -19,10 +19,13 @@
 from typing import Any, Union
 
 import bpy
+import ifcopenshell
+import ifcopenshell.util.element
 import ifcopenshell.util.schema
 import ifcopenshell.util.system
 import ifcopenshell.util.unit
 from ifcopenshell.util.doc import get_entity_doc
+from natsort import natsorted
 
 import bonsai.tool as tool
 
@@ -34,6 +37,7 @@ def refresh():
     ObjectSystemData.is_loaded = False
     PortData.is_loaded = False
     SlopeData.is_loaded = False
+    RoutingData.is_loaded = False
     SystemDecorationData.is_loaded = False
 
 
@@ -125,6 +129,68 @@ class ObjectSystemData:
             flow_controls_data["controls"] = controls
 
         return flow_controls_data
+
+
+class RoutingData:
+    data = {}
+    is_loaded = False
+
+    @classmethod
+    def load(cls):
+        # ``is_loaded`` is set first, as reading enums evaluates callbacks that would load this again.
+        cls.is_loaded = True
+        cls.data["segment_types"] = cls.types("IfcPipeSegmentType", "IfcDuctSegmentType")
+        cls.data["optional_segment_types"] = [("0", "Same", "The segment type is not specified")]
+        cls.data["optional_segment_types"] += cls.data["segment_types"]
+        cls.data["fitting_types"] = cls.types("IfcPipeFittingType", "IfcDuctFittingType")
+        cls.data["unusable_fitting_types"] = cls.unusable_fitting_types()
+        cls.data["elements"] = [cls.element_data(element) for element in cls.elements()]
+
+    @classmethod
+    def types(cls, *ifc_classes: str) -> list[tuple[str, str, str]]:
+        types = [element_type for ifc_class in ifc_classes for element_type in tool.Ifc.get().by_type(ifc_class)]
+        return natsorted(
+            ((str(t.id()), t.Name or "Unnamed", t.Description or "") for t in types), key=lambda item: item[1].lower()
+        )
+
+    @classmethod
+    def unusable_fitting_types(cls) -> set[str]:
+        from bonsai.bim.module.model.mep_routing import get_fitting_legs
+
+        ifc_file = tool.Ifc.get()
+        return {i for i, _, _ in cls.data["fitting_types"] if not get_fitting_legs(ifc_file.by_id(int(i)))}
+
+    @classmethod
+    def elements(cls) -> list[ifcopenshell.entity_instance]:
+        """The segment type of the active object and the active system."""
+        results = []
+        if (obj := bpy.context.active_object) and (element := tool.Ifc.get_entity(obj)):
+            element_type = ifcopenshell.util.element.get_type(element)
+            if element_type and element_type.is_a() in {"IfcPipeSegmentType", "IfcDuctSegmentType"}:
+                results.append(element_type)
+        if system := tool.System.get_active_system():
+            results.append(system)
+        return results
+
+    @classmethod
+    def element_data(cls, element: ifcopenshell.entity_instance) -> dict[str, Any]:
+        preferences = tool.System.get_routing_preferences(element)
+        summary = []
+        if preferences:
+            if angles := preferences["angles"]:
+                summary.append(", ".join(f"{angle:g}°" for angle in angles))
+            if preferences["segment_types"]:
+                summary.append(f"{len(preferences['segment_types'])} segment types")
+            if preferences["fittings"]:
+                summary.append(f"{len(preferences['fittings'])} fittings")
+            if preferences["bend_radius"] is not None:
+                summary.append("generated bends")
+        return {
+            "id": element.id(),
+            "name": element.Name or "Unnamed",
+            "is_system": element.is_a("IfcSystem"),
+            "summary": " / ".join(summary) or "No preferences",
+        }
 
 
 class SlopeData:
