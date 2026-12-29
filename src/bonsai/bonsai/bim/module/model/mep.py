@@ -1131,9 +1131,13 @@ class MEPAddTransition(bpy.types.Operator, tool.Ifc.Operator):
         transition_obj.location = start_segment_extend_point if start_port_match else end_segment_extend_point
 
         # add ports and connect them
-        ports = tool.System.get_ports(tool.Ifc.get_entity(transition_obj))
-        if not start_port_match:
-            start_port, end_port = end_port, start_port
+        context.view_layer.update()
+        # tool.System.get_ports is unordered, so match them by position
+        start_position = tool.System.get_port_world_position(start_port)
+        ports = sorted(
+            tool.System.get_ports(tool.Ifc.get_entity(transition_obj)),
+            key=lambda port: (tool.System.get_port_world_position(port) - start_position).length,
+        )
         ifcopenshell.api.system.connect_port(ifc_file, port1=ports[0], port2=start_port, direction="NOTDEFINED")
         ifcopenshell.api.system.connect_port(ifc_file, port1=ports[1], port2=end_port, direction="NOTDEFINED")
         return {"FINISHED"}
