@@ -147,7 +147,7 @@ class AuthoringData:
         ifc_class = cls.data["ifc_class_current"]
         if not ifc_class:
             return []
-        elements = list(tool.Ifc.get().by_type(ifc_class))
+        elements = tool.Model.get_routing_types(ifc_class) or list(tool.Ifc.get().by_type(ifc_class))
         return natsorted(elements, key=lambda s: (s.Name or "Unnamed").lower())
 
     @classmethod

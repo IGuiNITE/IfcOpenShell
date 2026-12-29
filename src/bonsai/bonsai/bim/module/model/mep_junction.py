@@ -40,10 +40,16 @@ from mathutils import Matrix, Vector
 import bonsai.core.root
 import bonsai.tool as tool
 from bonsai.bim.module.model.mep import MEPGenerator, split_mep_segment
+from bonsai.bim.module.model.mep_routing import (
+    MIN_SEGMENT_LENGTH,
+    JunctionError,
+    RoutingPreferences,
+    connect_fitting,
+    place_fitting,
+)
 from bonsai.bim.module.model.profile import DumbProfileJoiner
 
-# Both in SI units.
-MIN_SEGMENT_LENGTH = 0.01
+# In SI units.
 LENGTH_TOLERANCE = 5e-4
 
 DIRECTION_TOLERANCE = 1e-3
@@ -63,16 +69,18 @@ SUPPLY_SYSTEMS = {
 }
 
 
-class JunctionError(Exception):
-    pass
-
-
 class BranchJunction:
     """Splits ``host`` at ``point`` and connects both halves to ``branch``, which has to start there.
 
     Nothing is changed if a JunctionError is raised."""
 
-    def __init__(self, host: ifcopenshell.entity_instance, point: Vector, branch: ifcopenshell.entity_instance) -> None:
+    def __init__(
+        self,
+        host: ifcopenshell.entity_instance,
+        point: Vector,
+        branch: ifcopenshell.entity_instance,
+        preferences: Union[RoutingPreferences, None] = None,
+    ) -> None:
         self.file = tool.Ifc.get()
         self.unit_scale = ifcopenshell.util.unit.calculate_unit_scale(self.file)
         self.host = host
@@ -80,6 +88,8 @@ class BranchJunction:
         self.host_obj = tool.Ifc.get_object(host)
         self.branch_obj = tool.Ifc.get_object(branch)
         self.warnings: list[str] = []
+        self.preferences = preferences
+        self.library_type: Union[ifcopenshell.entity_instance, None] = None
         self.calculate(point)
 
     def calculate(self, point: Vector) -> None:
@@ -112,6 +122,16 @@ class BranchJunction:
         near, far = self.start_length, self.end_length
         if self.is_reversed:
             near, far = far, near
+        if self.preferences and (
+            placement := self.preferences.find_fitting(
+                self.host_type,
+                self.branch_type,
+                self.point,
+                [-self.host_direction, self.host_direction, self.branch_direction],
+            )
+        ):
+            self.library_type, self.matrix = placement.fitting_type, placement.matrix
+            near, far, self.branch_length = placement.lengths
         self.cut_start, self.cut_end = self.cut - near, self.cut + far
         if self.cut_start < MIN_SEGMENT_LENGTH or self.cut_end > (end - start).length - MIN_SEGMENT_LENGTH:
             raise JunctionError("There is too little room for the fitting before the end of the existing segment.")
@@ -174,36 +194,21 @@ class BranchJunction:
         DumbProfileJoiner().join_E(self.branch_obj, self.point + self.branch_direction * self.branch_length, "ATSTART")
         bpy.context.view_layer.update()
 
-        fitting_type = self.get_compatible_type() or self.create_type()
-        # The fitting is added to the container of the selected object.
-        tool.Blender.select_and_activate_single_object(bpy.context, self.host_obj)
-        bpy.ops.bim.add_occurrence(relating_type_id=fitting_type.id())
-        fitting_obj = bpy.context.active_object
-        fitting = tool.Ifc.get_entity(fitting_obj)
-        fitting_obj.matrix_world = self.matrix
-        bpy.context.view_layer.update()
-        tool.Model.sync_object_ifc_position(fitting_obj)
+        fitting_type = self.library_type or self.get_compatible_type() or self.create_type()
+        fitting = place_fitting(fitting_type, self.matrix, self.host)
 
         near_port = MEPGenerator.get_segment_data(self.host)["end_port"]
         far_port = MEPGenerator.get_segment_data(self.far_host)["start_port"]
         branch_port = MEPGenerator.get_segment_data(self.branch)["start_port"]
         for port, flow in ((near_port, host_flow), (far_port, self.get_opposite_flow(host_flow))):
-            self.connect(fitting, port, flow)
-        self.connect(fitting, branch_port, "NOTDEFINED")
+            connect_fitting(fitting, port, flow)
+        connect_fitting(fitting, branch_port, "NOTDEFINED")
 
         for system in systems:
             ifcopenshell.api.system.assign_system(self.file, products=[self.far_host, fitting], system=system)
         self.branch_flow = self.get_branch_flow(host_flow, systems)
         self.fitting_port = tool.System.get_connected_port(branch_port)
         return fitting
-
-    def connect(self, fitting: ifcopenshell.entity_instance, port: ifcopenshell.entity_instance, flow: str) -> None:
-        position = tool.System.get_port_world_position(port)
-        fitting_port = min(
-            tool.System.get_ports(fitting),
-            key=lambda p: (tool.System.get_port_world_position(p) - position).length,
-        )
-        ifcopenshell.api.system.connect_port(self.file, port1=port, port2=fitting_port, direction=flow)
 
     # Flow
 

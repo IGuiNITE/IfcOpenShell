@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import bpy
 from bpy.types import Panel, UIList
@@ -30,6 +30,7 @@ from bonsai.bim.module.system.data import (
     ActiveObjectZonesData,
     ObjectSystemData,
     PortData,
+    RoutingData,
     SlopeData,
     SystemData,
     ZonesData,
@@ -294,6 +295,81 @@ class BIM_PT_mep_slope(Panel):
             row = self.layout.row(align=True)
             row.label(text=label)
             row.label(text=SlopeData.data[key])
+
+
+class BIM_PT_routing_preferences(Panel):
+    bl_label = "Routing Preferences"
+    bl_idname = "BIM_PT_routing_preferences"
+    bl_options = {"DEFAULT_CLOSED"}
+    bl_space_type = "PROPERTIES"
+    bl_region_type = "WINDOW"
+    bl_context = "scene"
+    bl_order = 2
+    bl_parent_id = "BIM_PT_tab_services"
+
+    @classmethod
+    def poll(cls, context):
+        return tool.Ifc.get()
+
+    def draw(self, context):
+        if not RoutingData.is_loaded:
+            RoutingData.load()
+
+        assert self.layout
+        self.props = tool.System.get_routing_props()
+        elements = RoutingData.data["elements"]
+        if not elements:
+            self.layout.label(text="Select a pipe or duct segment, or set an active system", icon="INFO")
+        for element in elements:
+            row = self.layout.row(align=True)
+            row.label(text=element["name"], icon="NETWORK_DRIVE" if element["is_system"] else "FILE_3D")
+            if self.props.element_id == element["id"]:
+                row.operator("bim.edit_routing_preferences", text="", icon="CHECKMARK")
+                row.operator("bim.disable_editing_routing_preferences", text="", icon="CANCEL")
+                self.draw_editable_ui(element)
+            else:
+                row.label(text=element["summary"])
+                op = row.operator("bim.enable_editing_routing_preferences", text="", icon="GREASEPENCIL")
+                op.element = element["id"]
+
+    def draw_editable_ui(self, element: dict[str, Any]) -> None:
+        box = self.layout.box()
+        box.prop(self.props, "angles")
+        row = box.row(align=True)
+        row.prop(self.props, "has_bend_radius")
+        if self.props.has_bend_radius:
+            row = box.row(align=True)
+            row.prop(self.props, "bend_radius")
+            row.prop(self.props, "bend_length")
+
+        if element["is_system"]:
+            self.draw_list_header(box, "Segment Types", "segment_types", bool(RoutingData.data["segment_types"]))
+            for i, item in enumerate(self.props.segment_types):
+                row = box.row(align=True)
+                row.prop(item, "segment_type", text="Default" if i == 0 else " ")
+                self.draw_remove(row, "segment_types", i)
+
+        self.draw_list_header(box, "Fittings", "fittings", bool(RoutingData.data["fitting_types"]))
+        for i, item in enumerate(self.props.fittings):
+            row = box.row(align=True)
+            row.prop(item, "fitting_type", text="")
+            if element["is_system"]:
+                row.prop(item, "segment_type", text="")
+            row.prop(item, "other_segment_type", text="")
+            self.draw_remove(row, "fittings", i)
+            if item.fitting_type in RoutingData.data["unusable_fitting_types"]:
+                box.label(text="Its ports do not face away from a common point", icon="ERROR")
+
+    def draw_list_header(self, layout: bpy.types.UILayout, text: str, collection: str, has_types: bool) -> None:
+        row = layout.row(align=True)
+        row.label(text=text if has_types else f"{text}: None In Project")
+        if has_types:
+            row.operator("bim.add_routing_item", text="", icon="ADD").collection = collection
+
+    def draw_remove(self, row: bpy.types.UILayout, collection: str, index: int) -> None:
+        op = row.operator("bim.remove_routing_item", text="", icon="X")
+        op.collection = collection
+        op.index = index
 
 
 class BIM_PT_port(Panel):

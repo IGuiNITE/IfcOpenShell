@@ -1193,6 +1193,8 @@ class DrawPolylineProfile(bpy.types.Operator, MEPPolylineOperator, tool.Ifc.Oper
 
                             MEPGenerator().setup_ports(profile1["obj"])
                             MEPGenerator().setup_ports(profile2["obj"])
+                        elif connect_IfcFlowSegments and self.add_preferred_elbow(profile1, profile2):
+                            continue
                         else:
                             DumbProfileJoiner().join_V(profile2["obj"], profile1["obj"])
                         if connect_IfcFlowSegments:
@@ -1200,8 +1202,8 @@ class DrawPolylineProfile(bpy.types.Operator, MEPPolylineOperator, tool.Ifc.Oper
                                 obj1_guid=tool.Ifc.get_entity(profile1["obj"]).GlobalId,
                                 obj2_guid=tool.Ifc.get_entity(profile2["obj"]).GlobalId,
                             )
-            if self.source_port or self.source_segment:
-                self.connect_to_source(profiles)
+            if self.is_mep:
+                self.connect_run(profiles)
 
     def modal(self, context, event):
         return IfcStore.execute_ifc_operator(self, context, event, method="MODAL")

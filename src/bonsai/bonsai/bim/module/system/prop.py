@@ -23,6 +23,7 @@ from bpy.props import (
     BoolProperty,
     CollectionProperty,
     EnumProperty,
+    FloatProperty,
     IntProperty,
     StringProperty,
 )
@@ -31,7 +32,7 @@ from bpy.types import PropertyGroup
 import bonsai.bim.handler
 import bonsai.bim.module.system.decorator as decorator
 import bonsai.tool as tool
-from bonsai.bim.module.system.data import SystemData
+from bonsai.bim.module.system.data import RoutingData, SystemData
 from bonsai.bim.prop import Attribute
 
 
@@ -111,6 +112,82 @@ def get_available_ports_for_connection(
         items.append((port.name, suggestion, ""))
 
     return items if items else [("NONE", "Ports are hidden or not available", "")]
+
+
+def get_routing_segment_types(self: object, context: bpy.types.Context) -> list[tuple[str, str, str]]:
+    if not RoutingData.is_loaded:
+        RoutingData.load()
+    return RoutingData.data["segment_types"]
+
+
+def get_routing_optional_segment_types(self: object, context: bpy.types.Context) -> list[tuple[str, str, str]]:
+    if not RoutingData.is_loaded:
+        RoutingData.load()
+    return RoutingData.data["optional_segment_types"]
+
+
+def get_routing_fitting_types(self: object, context: bpy.types.Context) -> list[tuple[str, str, str]]:
+    if not RoutingData.is_loaded:
+        RoutingData.load()
+    return RoutingData.data["fitting_types"]
+
+
+class RoutingSegmentType(PropertyGroup):
+    segment_type: EnumProperty(name="Segment Type", items=get_routing_segment_types)
+
+    if TYPE_CHECKING:
+        segment_type: str
+
+
+class RoutingFitting(PropertyGroup):
+    fitting_type: EnumProperty(name="Fitting Type", items=get_routing_fitting_types)
+    segment_type: EnumProperty(
+        name="Segment Type",
+        description="The segments that the fitting is for. For tees and wyes this is the main",
+        items=get_routing_optional_segment_types,
+    )
+    other_segment_type: EnumProperty(
+        name="Other Segment Type",
+        description="The segments on the other end of a reducer, or on the branch of a tee or wye, if different",
+        items=get_routing_optional_segment_types,
+    )
+
+    if TYPE_CHECKING:
+        fitting_type: str
+        segment_type: str
+        other_segment_type: str
+
+
+class BIMRoutingProperties(PropertyGroup):
+    element_id: IntProperty(name="Edited Element ID")
+    has_bend_radius: BoolProperty(
+        name="Generate Bends",
+        description="Generate bends where segments turn and no fitting type is available, instead of mitring them",
+    )
+    bend_radius: FloatProperty(name="Inner Radius", subtype="DISTANCE", min=0, default=0.05)
+    bend_length: FloatProperty(
+        name="Leg Length",
+        description="The straight part at both ends of a bend",
+        subtype="DISTANCE",
+        # Bends cannot be generated without legs.
+        min=0.001,
+        default=0.01,
+    )
+    angles: StringProperty(
+        name="Allowed Angles",
+        description="The angles by which a run can turn or branch off in degrees, e.g. 45, 90. Leave empty for any",
+    )
+    segment_types: CollectionProperty(name="Segment Types", type=RoutingSegmentType)
+    fittings: CollectionProperty(name="Fittings", type=RoutingFitting)
+
+    if TYPE_CHECKING:
+        element_id: int
+        has_bend_radius: bool
+        bend_radius: float
+        bend_length: float
+        angles: str
+        segment_types: bpy.types.bpy_prop_collection_idprop[RoutingSegmentType]
+        fittings: bpy.types.bpy_prop_collection_idprop[RoutingFitting]
 
 
 class BIMSystemProperties(PropertyGroup):

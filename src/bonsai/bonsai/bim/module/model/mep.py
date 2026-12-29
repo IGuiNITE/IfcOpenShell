@@ -978,19 +978,21 @@ class MEPAddTransition(bpy.types.Operator, tool.Ifc.Operator):
         # setup start / end points
         start_segment_data = MEPGenerator.get_segment_data(start_element)
         end_segment_data = MEPGenerator.get_segment_data(end_element)
+        # use id() to match by the exact vector objects and not by their values
+        # since vectors position could match
         points_ports_map = {
-            start_segment_data["start_point"]: start_segment_data["start_port"],
-            start_segment_data["end_point"]: start_segment_data["end_port"],
-            end_segment_data["start_point"]: end_segment_data["start_port"],
-            end_segment_data["end_point"]: end_segment_data["end_port"],
+            id(start_segment_data["start_point"]): start_segment_data["start_port"],
+            id(start_segment_data["end_point"]): start_segment_data["end_port"],
+            id(end_segment_data["start_point"]): end_segment_data["start_port"],
+            id(end_segment_data["end_point"]): end_segment_data["end_port"],
         }
         # transition points
         (start_point, end_point), (first_segment_start, second_segment_end) = tool.Cad.closest_points(
             (start_segment_data["start_point"], start_segment_data["end_point"]),
             (end_segment_data["start_point"], end_segment_data["end_point"]),
         )
-        start_port = points_ports_map[start_point]
-        end_port = points_ports_map[end_point]
+        start_port = points_ports_map[id(start_point)]
+        end_port = points_ports_map[id(end_point)]
         start_point_on_origin = start_point == start_segment_data["start_point"]
         start_connection = "ATSTART" if start_point_on_origin else "ATEND"
         start_segment_sign = -1 if start_point_on_origin else 1
@@ -1129,9 +1131,13 @@ class MEPAddTransition(bpy.types.Operator, tool.Ifc.Operator):
         transition_obj.location = start_segment_extend_point if start_port_match else end_segment_extend_point
 
         # add ports and connect them
-        ports = tool.System.get_ports(tool.Ifc.get_entity(transition_obj))
-        if not start_port_match:
-            start_port, end_port = end_port, start_port
+        context.view_layer.update()
+        # tool.System.get_ports is unordered, so match them by position
+        start_position = tool.System.get_port_world_position(start_port)
+        ports = sorted(
+            tool.System.get_ports(tool.Ifc.get_entity(transition_obj)),
+            key=lambda port: (tool.System.get_port_world_position(port) - start_position).length,
+        )
         ifcopenshell.api.system.connect_port(ifc_file, port1=ports[0], port2=start_port, direction="NOTDEFINED")
         ifcopenshell.api.system.connect_port(ifc_file, port1=ports[1], port2=end_port, direction="NOTDEFINED")
         return {"FINISHED"}

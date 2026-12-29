@@ -136,7 +136,7 @@ class TestStartFromPort(RunFromPort):
         (segment,) = self._finish(operator, (2, 0.1, 3))
         assert self._connected(self._port(main, (2, 0, 3))) == segment
         assert self._axis(main) == [(0, 0, 3), (2, 0, 3)]
-        assert any("without a bend" in report for report in operator.reports)
+        assert any("without a fitting" in report for report in operator.reports)
 
     def test_an_occupied_port_cannot_be_used(self):
         self._create_type()

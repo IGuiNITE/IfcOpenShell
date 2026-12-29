@@ -18,7 +18,7 @@
 
 import bpy
 
-from . import decorator, operator, prop, ui
+from . import decorator, operator, prop, routing, ui
 
 classes = (
     operator.AddPort,
@@ -50,6 +50,14 @@ classes = (
     operator.ShowPorts,
     operator.UnassignSystem,
     operator.UnloadZones,
+    routing.AddRoutingItem,
+    routing.DisableEditingRoutingPreferences,
+    routing.EditRoutingPreferences,
+    routing.EnableEditingRoutingPreferences,
+    routing.RemoveRoutingItem,
+    prop.RoutingSegmentType,
+    prop.RoutingFitting,
+    prop.BIMRoutingProperties,
     prop.System,
     prop.Zone,
     prop.BIMSystemProperties,
@@ -59,6 +67,7 @@ classes = (
     ui.BIM_PT_active_object_zones,
     ui.BIM_PT_ports,
     ui.BIM_PT_mep_slope,
+    ui.BIM_PT_routing_preferences,
     ui.BIM_PT_port,
     ui.BIM_PT_flow_controls,
     ui.BIM_UL_systems,
@@ -68,11 +77,13 @@ classes = (
 
 def register():
     bpy.types.Scene.BIMSystemProperties = bpy.props.PointerProperty(type=prop.BIMSystemProperties)
+    bpy.types.Scene.BIMRoutingProperties = bpy.props.PointerProperty(type=prop.BIMRoutingProperties)
     bpy.types.Scene.BIMZoneProperties = bpy.props.PointerProperty(type=prop.BIMZoneProperties)
     bpy.app.handlers.load_post.append(decorator.toggle_decorations_on_load)
 
 
 def unregister():
     del bpy.types.Scene.BIMSystemProperties
+    del bpy.types.Scene.BIMRoutingProperties
     del bpy.types.Scene.BIMZoneProperties
     bpy.app.handlers.load_post.remove(decorator.toggle_decorations_on_load)

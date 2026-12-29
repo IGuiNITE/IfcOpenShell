@@ -89,6 +89,10 @@ def update_ifc_class(self: "BIMModelProperties", context: bpy.types.Context) -> 
     AuthoringData.data["paginated_relating_types"] = AuthoringData.paginated_relating_types()
 
 
+def update_mep_use_active_system(self: "BIMModelProperties", context: bpy.types.Context) -> None:
+    tool.Model.update_routing_types()
+
+
 def update_relating_type_id(self: "BIMModelProperties", context: bpy.types.Context) -> None:
     AuthoringData.data["relating_type_id"] = AuthoringData.relating_type_id()
     AuthoringData.data["relating_type_data"] = AuthoringData.relating_type_data()
@@ -284,6 +288,20 @@ class BIMModelProperties(PropertyGroup):
     updating: bpy.props.BoolProperty(default=False)
     getter_enum = {"ifc_class": get_ifc_class, "relating_type": get_relating_type_id}
     extrusion_depth: bpy.props.FloatProperty(name="Extrusion Depth", min=0.001, default=42.0, subtype="DISTANCE")
+    mep_use_active_system: bpy.props.BoolProperty(
+        name="Draw In Active System",
+        description=(
+            "Assign new segments to the active system, and follow its routing preferences. "
+            "Segments that are drawn from an existing element always join the systems of that element"
+        ),
+        default=False,
+        update=update_mep_use_active_system,
+    )
+    mep_restrict_angles: bpy.props.BoolProperty(
+        name="Restrict Angles",
+        description="Only suggest turns that are allowed by the routing preferences",
+        default=True,
+    )
     mep_inherit_from_port: bpy.props.BoolProperty(
         name="Inherit Type From Source",
         description="Continue with the type of the existing segment when drawing is started from a port or a segment",
@@ -431,6 +449,8 @@ class BIMModelProperties(PropertyGroup):
         icon_id: int
         updating: bool
         extrusion_depth: float
+        mep_use_active_system: bool
+        mep_restrict_angles: bool
         mep_inherit_from_port: bool
         mep_slope_mode: Literal["FREE", "DOWN", "UP", "FLAT"]
         mep_slope: float
