@@ -507,6 +507,7 @@ class SlopedPolylineOperator(PolylineOperator):
     def __init__(self):
         super().__init__()
         self.can_slope = False
+        self.warning = ""
 
     def enable_slope(self) -> None:
         self.can_slope = True
@@ -550,6 +551,24 @@ class SlopedPolylineOperator(PolylineOperator):
         self.refresh_slope(context)
         tool.Blender.update_viewport()
 
+    def warn(self, message: str) -> None:
+        """Reports are hidden behind the instructions while drawing, so show the warning in their place as well."""
+        self.report({"WARNING"}, message)
+        self.warning = message
+
+    def clear_warning(self, event: bpy.types.Event) -> None:
+        """Warnings are shown until the next click or key."""
+        if event.value == "PRESS":
+            self.warning = ""
+
+    def show_instructions(self, context: bpy.types.Context) -> None:
+        if self.warning:
+            self.handle_instructions(context, custom_info=[self.warning], overwrite=True)
+        elif self.can_slope:
+            self.handle_instructions(context, self.slope_instructions, [self.get_slope_info()])
+        else:
+            self.handle_instructions(context)
+
     def get_slope_info(self) -> str:
         props = tool.Model.get_model_props()
         name = props.bl_rna.properties["mep_slope_mode"].enum_items[props.mep_slope_mode].name
@@ -574,13 +593,13 @@ class SlopedPolylineOperator(PolylineOperator):
                 if is_valid:
                     self.set_slope(float(percentage))
                 else:
-                    self.report({"WARNING"}, "The slope typed is not valid. Try -1.5, 1.5% or 1:100.")
+                    self.warn("The slope typed is not valid. Try -1.5, 1.5% or 1:100.")
             self.refresh_slope(context)
             tool.Blender.update_viewport()
             return is_valid
         is_z_locked = self.tool_state.slope is not None and self.has_polyline_points()
         if self.input_type == "Z" and self.is_typing and is_z_locked:
-            self.report({"WARNING"}, "The elevation is set by the slope. Use the Free 3D slope mode to type it.")
+            self.warn("The elevation is set by the slope. Use the Free 3D slope mode to type it.")
         result = super().recalculate_inputs(context)
         tool.Polyline.calculate_slope(self.input_ui)
         return result
@@ -595,7 +614,7 @@ class SlopedPolylineOperator(PolylineOperator):
 
     def handle_inserting_polyline(self, context: bpy.types.Context, event: bpy.types.Event) -> None:
         if self.is_closing_off_slope(event):
-            self.report({"WARNING"}, "Cannot close the polyline at this slope. Use the Free 3D slope mode instead.")
+            self.warn("Cannot close the polyline at this slope. Use the Free 3D slope mode instead.")
             return
         super().handle_inserting_polyline(context, event)
 
