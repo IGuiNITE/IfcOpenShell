@@ -55,6 +55,26 @@ def _segment_port(segment, at_segment_start: bool):
     return MEPGenerator.get_segment_data(segment).get(port_key)
 
 
+def regenerate_connected_elements(
+    operator: bpy.types.Operator, context: bpy.types.Context, move_equipment: bool = False
+) -> None:
+    """Make connected elements follow the active element.
+
+    Called by operators directly, as the user does not see the reports of an operator that is run by another."""
+    # lazy import to avoid circular import errors
+    from bonsai.bim.module.model.mep_connectivity import NetworkError, keep_connected
+
+    element = tool.Ifc.get_entity(context.active_object)
+    if not ifcopenshell.util.system.get_connected_to(element) and not ifcopenshell.util.system.get_connected_from(
+        element
+    ):
+        return
+    try:
+        keep_connected(context, move_equipment)
+    except NetworkError as e:
+        operator.report({"WARNING"}, f"Connected elements were left as they are. {e}")
+
+
 class RegenerateDistributionElement(bpy.types.Operator, tool.Ifc.Operator):
     bl_idname = "bim.regenerate_distribution_element"
     bl_description = (
@@ -71,18 +91,7 @@ class RegenerateDistributionElement(bpy.types.Operator, tool.Ifc.Operator):
     )
 
     def _execute(self, context):
-        # lazy import to avoid circular import errors
-        from bonsai.bim.module.model.mep_connectivity import NetworkError, keep_connected
-
-        element = tool.Ifc.get_entity(bpy.context.active_object)
-        if not ifcopenshell.util.system.get_connected_to(element) and not ifcopenshell.util.system.get_connected_from(
-            element
-        ):
-            return
-        try:
-            keep_connected(context, self.move_equipment)
-        except NetworkError as e:
-            self.report({"WARNING"}, f"Connected elements were left as they are. {e}")
+        regenerate_connected_elements(self, context, self.move_equipment)
 
 
 class FitFlowSegments(bpy.types.Operator, tool.Ifc.Operator):
@@ -2117,7 +2126,7 @@ class _MEPSegmentEditMixin(ParametricEditMixinBase):
             # Re-align adjacent fittings + segments to follow the port move;
             # failure here doesn't roll back the length commit (primary intent).
             try:
-                bpy.ops.bim.regenerate_distribution_element()
+                regenerate_connected_elements(self, context)
             except Exception as e:
                 self.report({"WARNING"}, f"Length committed but auto-regenerate failed: {e}")
         return {"FINISHED"}

@@ -18,6 +18,8 @@
 #
 # This file was generated with the assistance of an AI coding tool.
 
+from unittest.mock import MagicMock
+
 import bpy
 import ifcopenshell.api.system
 import ifcopenshell.util.element
@@ -25,7 +27,9 @@ import pytest
 from mathutils import Vector
 
 import bonsai.tool as tool
+from bonsai.bim.handler import redo_post, undo_post
 from bonsai.bim.module.model.mep_connectivity import PortGapDecorator, get_port_gaps, is_mitred
+from bonsai.bim.module.model.workspace import Hotkey
 from test.bim.module.model.test_mep_routing import Library
 
 pytestmark = pytest.mark.model
@@ -150,6 +154,19 @@ class TestRuns(Connected):
         assert last == (4, 2, 3.25)
         self._assert_in_contact()
 
+    def test_a_mitred_corner_next_to_a_tee(self):
+        self._create_type()
+        first, second = self._draw((0, 0, 3), (4, 0, 3), (4, 4, 3))
+        tee, far, branch = self._branch(first, (1, 0, 3), (1, -2, 3))
+        self._assert_in_contact()
+        self._move(second, (0.5, 0.784, 0))
+        self._assert_in_contact()
+        assert is_mitred(far, second)
+        assert self._location(tee) == (1, 0, 3)
+        assert self._axis(first) == [(0, 0, 3), (0.925, 0, 3)]
+        # The outer edge of the corner, as mitred segments are measured before they are cut.
+        assert self._axis(far) == [(1.075, 0, 3), (4.55, 0, 3)]
+
     def test_several_moved_elements(self):
         a, b, c, d = self._run((0, 0, 3), (2, 0, 3), (2, 2, 3), (4, 2, 3), (4, 4, 3))
         for element in (b, self._fitting(b, c), c):
@@ -236,6 +253,40 @@ class TestEquipment(Connected):
         self._move(run, (0, 1, 0), move_equipment=True)
         assert self._location(fixture) == (0, 1, 3.1)
         self._assert_in_contact()
+
+    @pytest.mark.parametrize("move_equipment", (True, False))
+    def test_the_hotkey(self, move_equipment):
+        fixture, (drop, run) = self._fixture((0, 0, 3), (0, 0, 2), (3, 0, 2))
+        obj = tool.Ifc.get_object(run)
+        obj.location.y += 1
+        bpy.context.view_layer.update()
+        tool.Blender.select_and_activate_single_object(bpy.context, obj)
+        bpy.ops.bim.hotkey(hotkey="S_G", move_equipment=move_equipment)
+        assert self._location(fixture) == (0, 1 if move_equipment else 0, 3.1)
+        assert PortGapDecorator.is_installed != move_equipment
+
+    def test_the_hotkey_shows_the_warning_and_the_option(self):
+        fixture, (drop, run) = self._fixture((0, 0, 3), (0, 0, 2), (3, 0, 2))
+        obj = tool.Ifc.get_object(run)
+        obj.location.y += 1
+        bpy.context.view_layer.update()
+        tool.Blender.select_and_activate_single_object(bpy.context, obj)
+        hotkey = MagicMock(hotkey="S_G", move_equipment=False, active_material_usage="PROFILE")
+        hotkey.is_distribution_element = Hotkey.is_distribution_element
+        Hotkey.hotkey_S_G(hotkey)
+        (level, message), _ = hotkey.report.call_args
+        assert level == {"WARNING"}
+        assert "left as they are" in message
+        Hotkey.draw(hotkey, bpy.context)
+        hotkey.layout.row().prop.assert_called_once_with(hotkey, "move_equipment")
+
+    @pytest.mark.parametrize("handler", (undo_post, redo_post))
+    def test_the_marks_are_gone_after_undoing(self, handler):
+        fixture, (drop, run) = self._fixture((0, 0, 3), (0, 0, 2), (3, 0, 2))
+        self._move(run, (0, 1, 0))
+        assert PortGapDecorator.is_installed
+        handler(bpy.context.scene)
+        assert not PortGapDecorator.is_installed
 
     def test_a_valve_moves_along_with_the_run(self):
         self._create_type()

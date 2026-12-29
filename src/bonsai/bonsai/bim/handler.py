@@ -356,6 +356,8 @@ def undo_post(scene: bpy.types.Scene) -> None:
         IfcStore.last_transaction = props.last_transaction
         IfcStore.undo(until_key=props.last_transaction)
         refresh_ui_data()
+    # The marked connections may not be apart anymore.
+    PortGapDecorator.uninstall()
     tool.Ifc.rebuild_element_maps()
 
 
@@ -366,6 +368,8 @@ def redo_post(scene: bpy.types.Scene) -> None:
         IfcStore.last_transaction = props.last_transaction
         IfcStore.redo(until_key=props.last_transaction)
         refresh_ui_data()
+    # The marked connections may not be apart anymore.
+    PortGapDecorator.uninstall()
     tool.Ifc.rebuild_element_maps()
 
 
