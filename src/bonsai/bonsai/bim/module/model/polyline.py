@@ -123,7 +123,7 @@ class PolylineOperator:
     def has_polyline_points(self) -> bool:
         polyline_props = tool.Model.get_polyline_props()
         polyline_data = polyline_props.insertion_polyline
-        return len(polyline_data) > 0
+        return len(polyline_data) > 0 and len(polyline_data[0].polyline_points) > 0
 
     def choose_axis(self, event: bpy.types.Event, x: bool = True, y: bool = True, z: bool = False) -> None:
         options = {"X", "Y"}

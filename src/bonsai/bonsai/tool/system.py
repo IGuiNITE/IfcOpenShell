@@ -658,6 +658,60 @@ class System(bonsai.core.tool.System):
         return (parent_obj.matrix_world @ port_local_to_parent).translation
 
     @classmethod
+    def get_port_direction(cls, port: ifcopenshell.entity_instance) -> Union[Vector, None]:
+        """World-space direction pointing out of the element at a port, or None if it is not known.
+
+        Only segments have a reliable direction. The ports of other elements are placed with the
+        orientation of the element, whatever the direction that they face."""
+        element = cls.get_port_relating_element(port)
+        if not element or not element.is_a("IfcFlowSegment") or not (obj := tool.Ifc.get_object(element)):
+            return None
+        near, far = tool.Cad.closest_and_furthest_vectors(
+            cls.get_port_world_position(port), tool.Model.get_flow_segment_axis(obj)
+        )
+        return (near - far).normalized()
+
+    @classmethod
+    def get_port_segment_type(cls, port: ifcopenshell.entity_instance) -> Union[ifcopenshell.entity_instance, None]:
+        """The type of segment to continue with from a port.
+
+        For a fitting this is the type of the segments it already connects, if they are all the same."""
+        element = cls.get_port_relating_element(port)
+        if element.is_a("IfcFlowSegment"):
+            return ifcopenshell.util.element.get_type(element)
+        if element.is_a("IfcFlowFitting"):
+            segments = [e for e in cls.neighbours_at_ports(element) if e.is_a("IfcFlowSegment")]
+            types = {ifcopenshell.util.element.get_type(segment) for segment in segments}
+            return types.pop() if len(types) == 1 else None
+        return None
+
+    @classmethod
+    def get_port_flow(cls, port: ifcopenshell.entity_instance) -> str:
+        """The flow direction of a port, derived from the other port if the element only has two."""
+        flow = port.FlowDirection or "NOTDEFINED"
+        ports = cls.get_ports(cls.get_port_relating_element(port))
+        if flow == "NOTDEFINED" and len(ports) == 2:
+            other = next(p for p in ports if p != port)
+            return {"SOURCE": "SINK", "SINK": "SOURCE"}.get(other.FlowDirection, "NOTDEFINED")
+        return flow
+
+    @classmethod
+    def set_run_flow(
+        cls, port: ifcopenshell.entity_instance, flow: str, elements: list[ifcopenshell.entity_instance]
+    ) -> None:
+        """Propagate ``flow`` out of ``port`` through a run of ``elements`` with two ports each."""
+        opposite_flow = {"SOURCE": "SINK", "SINK": "SOURCE"}[flow]
+        for _ in elements:
+            connected_port = cls.get_connected_port(port)
+            if not connected_port:
+                return
+            ifcopenshell.api.system.connect_port(tool.Ifc.get(), port1=port, port2=connected_port, direction=flow)
+            ports = cls.get_ports(cls.get_port_relating_element(connected_port))
+            connected_port.FlowDirection = opposite_flow
+            port = next(p for p in ports if p != connected_port)
+            port.FlowDirection = flow
+
+    @classmethod
     def get_flow_element_controls(cls, element: ifcopenshell.entity_instance) -> list[ifcopenshell.entity_instance]:
         if not element.HasControlElements:
             return []

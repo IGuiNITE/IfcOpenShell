@@ -632,6 +632,13 @@ class CreateObjectUI:
                 row.prop(data=cls.props, property="mep_slope_mode", text="")
                 if cls.props.mep_slope_mode in ("DOWN", "UP"):
                     row.prop(data=cls.props, property="mep_slope", text="%")
+                row = cls.layout.row(align=True) if ui_context != "TOOL_HEADER" else row
+                row.prop(
+                    data=cls.props,
+                    property="mep_inherit_from_port",
+                    text="Inherit Type From Port" if ui_context != "TOOL_HEADER" else "",
+                    icon="LINKED",
+                )
 
         ### this neeeds to move
         elif ifc_class in ("IfcSpaceType"):
