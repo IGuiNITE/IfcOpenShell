@@ -55,102 +55,43 @@ def _segment_port(segment, at_segment_start: bool):
     return MEPGenerator.get_segment_data(segment).get(port_key)
 
 
+def regenerate_connected_elements(
+    operator: bpy.types.Operator, context: bpy.types.Context, move_equipment: bool = False
+) -> None:
+    """Make connected elements follow the active element.
+
+    Called by operators directly, as the user does not see the reports of an operator that is run by another."""
+    # lazy import to avoid circular import errors
+    from bonsai.bim.module.model.mep_connectivity import NetworkError, keep_connected
+
+    element = tool.Ifc.get_entity(context.active_object)
+    if not ifcopenshell.util.system.get_connected_to(element) and not ifcopenshell.util.system.get_connected_from(
+        element
+    ):
+        return
+    try:
+        keep_connected(context, move_equipment)
+    except NetworkError as e:
+        operator.report({"WARNING"}, f"Connected elements were left as they are. {e}")
+
+
 class RegenerateDistributionElement(bpy.types.Operator, tool.Ifc.Operator):
     bl_idname = "bim.regenerate_distribution_element"
     bl_description = (
-        "Regenerates the positions and segment lengths of a distribution element and all connected elements.\n"
-        "Will try to adjust as less elements as possible, never rotate them. Segments will also try to change their length to fit"
+        "Move and resize connected elements so that they stay connected to the active element.\n"
+        "Changes as few elements as possible. Segments absorb the difference in length, and equipment stays in place"
     )
     bl_label = "Regenerate Distribution Element"
     bl_options = {"REGISTER", "UNDO"}
+    move_equipment: bpy.props.BoolProperty(
+        name="Move Equipment",
+        description="Also move terminals, pumps and other equipment, instead of keeping them in place",
+        default=False,
+        options={"SKIP_SAVE"},
+    )
 
     def _execute(self, context):
-        current_element = tool.Ifc.get_entity(bpy.context.active_object)
-        processed_elements = set()
-
-        # The goal is to regenerate all recursively connected elements that
-        # minimise movement as much as possible.
-
-        # A queue is a list of branches. A branch is a list of elements in
-        # sequence, each one connecting to another element. An element in a
-        # branch may have a child queue. The queue and child queues are
-        # acyclic.
-
-        def extend_branch(element, branch, predecessor=None):
-            processed_elements.add(element)
-            branch_element = {"element": element, "children": [], "predecessor": predecessor}
-            branch.append(branch_element)
-
-            connected = {e for e in ifcopenshell.util.system.get_connected_to(element) if e not in processed_elements}
-            connected.update(
-                [e for e in ifcopenshell.util.system.get_connected_from(element) if e not in processed_elements]
-            )
-
-            for connected_element in connected:
-                branch_element["children"].append(extend_branch(connected_element, [], element))
-
-            return branch
-
-        extended_branch = extend_branch(current_element, [])
-        queue = extended_branch[0]["children"]
-
-        # import pprint
-        # pprint.pprint(queue)
-
-        def get_connected_ports_between(element1, element2):
-            ports1 = tool.System.get_ports(element1)
-            ports2 = tool.System.get_ports(element2)
-
-            for p in ports1:
-                connected_port = tool.System.get_connected_port(p)
-                # in IFC2X3 there is no PredefinedType
-                if getattr(p, "PredefinedType", None) == "WIRELESS":
-                    continue
-                if connected_port in ports2:
-                    return p, connected_port
-
-            return None, None
-
-        si_conversion = ifcopenshell.util.unit.calculate_unit_scale(tool.Ifc.get())
-
-        def process_branch(branch):
-            for branch_element in branch:
-                element = branch_element["element"]
-                print("processing", element)
-                predecessor = branch_element["predecessor"]
-
-                # Perform the extend, translate, rotate, etc the element as necessary based on the predecessor.
-                # For everything besides segments, only translate. No rotation.
-
-                obj = tool.Ifc.get_object(element)
-                obj_pred = tool.Ifc.get_object(predecessor)
-                tool.Model.sync_object_ifc_position(obj)
-                tool.Model.sync_object_ifc_position(obj_pred)
-
-                port, port_pred = get_connected_ports_between(element, predecessor)
-                port_matrix_pred = tool.Model.get_element_matrix(port_pred)
-
-                # Only segments can be extended
-                # extension for them takes priority over translation
-                if element.is_a("IfcFlowSegment"):
-                    DumbProfileJoiner().join_E(obj, port_matrix_pred.translation * si_conversion)
-                    context.view_layer.update()  # update since extrusion might involve changing object's location
-
-                port_martix = tool.Model.get_element_matrix(port)
-                port_location = port_martix.translation
-                port_location_pred = port_matrix_pred.translation
-                if not tool.Cad.are_vectors_equal(port_location, port_location_pred):
-                    obj.location += (port_location_pred - port_location) * si_conversion
-                    context.view_layer.update()  # otherwise tool.Ifc.is_moved won't get triggered
-                else:
-                    # If the element does not need to be transformed, return early.
-                    return
-
-                for child_branch in branch_element["children"]:
-                    process_branch(child_branch)
-
-        for branch in queue:
-            process_branch(branch)
+        regenerate_connected_elements(self, context, self.move_equipment)
 
 
 class FitFlowSegments(bpy.types.Operator, tool.Ifc.Operator):
@@ -2185,7 +2126,7 @@ class _MEPSegmentEditMixin(ParametricEditMixinBase):
             # Re-align adjacent fittings + segments to follow the port move;
             # failure here doesn't roll back the length commit (primary intent).
             try:
-                bpy.ops.bim.regenerate_distribution_element()
+                regenerate_connected_elements(self, context)
             except Exception as e:
                 self.report({"WARNING"}, f"Length committed but auto-regenerate failed: {e}")
         return {"FINISHED"}

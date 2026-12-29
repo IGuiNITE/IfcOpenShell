@@ -140,6 +140,8 @@ class System(bonsai.core.tool.System):
     def create_port_at_cursor(cls, element: ifcopenshell.entity_instance) -> ifcopenshell.entity_instance:
         ifc_file = tool.Ifc.get()
         element_obj = tool.Ifc.get_object(element)
+        # The port is placed relative to the element, so that it moves along with it.
+        tool.Geometry.commit_placement_if_moved(element_obj)
 
         port = ifcopenshell.api.system.add_port(ifc_file, element=element)
         port.FlowDirection = "NOTDEFINED"

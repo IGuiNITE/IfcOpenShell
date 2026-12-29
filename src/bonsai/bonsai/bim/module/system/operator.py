@@ -26,6 +26,7 @@ import ifcopenshell.util.system
 import bonsai.bim.helper
 import bonsai.core.system as core
 import bonsai.tool as tool
+from bonsai.bim.module.model.mep import regenerate_connected_elements
 from bonsai.bim.module.system.data import PortData, RoutingData, SystemData
 
 
@@ -373,7 +374,8 @@ class MEPConnectElements(bpy.types.Operator, tool.Ifc.Operator):
         closest_ports = min(ports_distance, key=lambda x: ports_distance[x])
         direction = closest_ports[0].FlowDirection or "NOTDEFINED"
         core.connect_port(tool.Ifc, *closest_ports, direction=direction)
-        bpy.ops.bim.regenerate_distribution_element()
+        # What gets connected is brought to the active element, whatever it is.
+        regenerate_connected_elements(self, context, move_equipment=True)
         return {"FINISHED"}
 
 

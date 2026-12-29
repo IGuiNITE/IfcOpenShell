@@ -28,6 +28,7 @@ import bonsai.core.model as core
 import bonsai.tool as tool
 from bonsai.bim.helper import draw_attribute, prop_with_search
 from bonsai.bim.module.model.data import AuthoringData, ItemData
+from bonsai.bim.module.model.mep import regenerate_connected_elements
 from bonsai.bim.module.model.prop import get_ifc_class
 from bonsai.bim.module.model.wall import DumbWallAligner, DumbWallJoiner
 from bonsai.bim.module.system.data import PortData
@@ -1124,6 +1125,12 @@ class Hotkey(bpy.types.Operator, tool.Ifc.Operator):
     x: bpy.props.FloatProperty(name="X", default=0.5)
     y: bpy.props.FloatProperty(name="Y", default=0.5)
     z: bpy.props.FloatProperty(name="Z", default=0.5)
+    move_equipment: bpy.props.BoolProperty(
+        name="Move Equipment",
+        description="Also move terminals, pumps and other equipment, instead of keeping them in place",
+        default=False,
+        options={"SKIP_SAVE"},
+    )
 
     @classmethod
     def poll(cls, context):
@@ -1167,6 +1174,13 @@ class Hotkey(bpy.types.Operator, tool.Ifc.Operator):
             row.prop(self, "y")
             row = self.layout.row()
             row.prop(self, "z")
+        elif self.hotkey == "S_G" and self.is_distribution_element(context.active_object):
+            self.layout.row().prop(self, "move_equipment")
+
+    @staticmethod
+    def is_distribution_element(obj: Union[bpy.types.Object, None]) -> bool:
+        element = tool.Ifc.get_entity(obj) if obj else None
+        return bool(element and tool.System.get_ports(element))
 
     def hotkey_S_A(self):
         gprops = tool.Geometry.get_geometry_props()
@@ -1330,7 +1344,7 @@ class Hotkey(bpy.types.Operator, tool.Ifc.Operator):
             if wall_objs:
                 core.regenerate_wall_to_underside(tool.Ifc, tool.Geometry, tool.Model, wall_objs)
         elif tool.System.get_ports(element):
-            bpy.ops.bim.regenerate_distribution_element()
+            regenerate_connected_elements(self, bpy.context, self.move_equipment)
         elif self.active_material_usage == "PROFILE":
             if self.active_class not in (
                 "IfcCableCarrierSegment",
